@@ -87,6 +87,11 @@ class _PinSetupScreenState extends ConsumerState<PinSetupScreen> {
     ref.listen<AuthState>(authNotifierProvider, (previous, next) {
       if (next.status == AuthStatus.authenticated) {
         context.go('/home');
+      } else if (next.errorMessage != null && next.errorMessage != previous?.errorMessage) {
+        setState(() {
+          _errorMessage = next.errorMessage;
+          _confirmPin = '';
+        });
       }
     });
 

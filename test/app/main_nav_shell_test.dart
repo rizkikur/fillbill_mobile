@@ -268,6 +268,10 @@ void main() {
     // 6. FAB tap behavior (Modal trigger without altering shell branch)
     // ------------------------------------------------------------------------
     testWidgets('Tapping nav_fab does not change active branch index', (tester) async {
+      final wasMockup = AppConfig.isMockupEnabled;
+      AppConfig.setMockupEnabled(true);
+      addTearDown(() => AppConfig.setMockupEnabled(wasMockup));
+
       final router = createShellTestRouter();
       await tester.pumpWidget(createShellTestApp(router: router));
       await tester.pumpAndSettle();
@@ -278,6 +282,8 @@ void main() {
       // Tap FAB
       await tester.tap(find.byKey(const Key('nav_fab')));
       await tester.pumpAndSettle();
+
+      expect(find.text('Top Up Saldo Instan'), findsOneWidget);
 
       // Home screen remains current branch behind modal/sheet
       expect(find.text('Home Screen'), findsOneWidget);

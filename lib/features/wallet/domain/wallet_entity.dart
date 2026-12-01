@@ -146,6 +146,9 @@ class TopupResultEntity {
     this.createdAt,
   });
 
+  bool get isPaid => status == 'paid';
+  bool get isTerminal => isPaid || status == 'failed' || status == 'expired';
+
   factory TopupResultEntity.fromJson(Map<String, dynamic> json) {
     return TopupResultEntity(
       id: json['id'] as int? ?? 0,
@@ -155,7 +158,7 @@ class TopupResultEntity {
       paymentGateway: json['payment_gateway'] as String? ?? 'midtrans',
       gatewayRef: json['gateway_ref'] as String?,
       paymentUrl: json['payment_url'] as String? ?? '',
-      status: json['status'] as String? ?? 'pending',
+      status: (json['status'] as String? ?? 'pending').toLowerCase(),
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
     );
   }

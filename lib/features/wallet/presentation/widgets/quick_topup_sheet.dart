@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/config/app_config.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/custom_button.dart';
 import '../../../products/presentation/product_notifier.dart';
-import '../snap_webview_screen.dart';
+import '../topup_payment_flow.dart';
+import 'payment_simulation_sheet.dart';
 import '../wallet_notifier.dart';
 
 class QuickTopUpSheet extends ConsumerWidget {
@@ -207,28 +209,19 @@ class QuickTopUpSheet extends ConsumerWidget {
           CustomButton(
             text: 'Bayar Deposit Sekarang',
             backgroundColor: AppColors.accentEmerald,
-            isLoading: walletState.isLoading,
-            onPressed: () async {
-              final topupResult = await ref.read(walletNotifierProvider.notifier).proceedTopup();
-              if (topupResult != null && context.mounted) {
-                final isSuccess = await Navigator.of(context).push<bool>(
-                  MaterialPageRoute(
-                    builder: (context) => SnapWebviewScreen(paymentUrl: topupResult.paymentUrl),
-                  ),
-                );
-
-                if (isSuccess == true && context.mounted) {
-                  Navigator.of(context).pop(); // Tutup bottomsheet
-                  ref.read(homeNotifierProvider.notifier).fetchDashboard();
-                  ref.read(walletNotifierProvider.notifier).fetchMutations();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      backgroundColor: AppColors.accentEmeraldDark,
-                      content: const Text('Pembayaran berhasil! Saldo dompet Anda telah bertambah.'),
-                    ),
-                  );
-                }
+            isLoading: walletState.isLoading || walletState.isTopupInProgress,
+            onPressed: walletState.selectedChannel == null ? null : () async {
+              final bool paid;
+              if (AppConfig.isMockupEnabled) {
+                paid = await PaymentSimulationSheet.show(
+                  context,
+                  nominalCents: walletState.selectedNominalCents,
+                  channel: walletState.selectedChannel!,
+                ) == true;
+              } else {
+                paid = await runLiveTopup(context, ref);
               }
+              if (paid && context.mounted) Navigator.of(context).pop();
             },
           ),
         ],

@@ -24,7 +24,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       ApiEndpoints.requestOtp,
       data: {'phone': phone, 'purpose': purpose},
     );
-    return ApiResponse.fromJson(res.data, null);
+    return ApiResponse<void>.fromJson(res.data, (_) {});
   }
 
   @override
@@ -98,7 +98,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         'pin_confirmation': pinConfirmation,
       },
     );
-    return ApiResponse.fromJson(res.data, null);
+    return ApiResponse<void>.fromJson(res.data, (_) {});
   }
 
   @override

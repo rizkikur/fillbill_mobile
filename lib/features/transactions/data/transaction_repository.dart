@@ -16,26 +16,20 @@ class TransactionRepository {
 
   /// Step 1 & 2 Challenge PIN Otorisasi
   Future<String> obtainPinToken(String pin) async {
-    try {
-      final challengeId = await _remoteSource.requestPinChallenge();
-      final pinToken = await _remoteSource.verifyPin(
-        challengeId: challengeId,
-        pin: pin,
-        purpose: 'transaction',
-      );
-      return pinToken;
-    } catch (e) {
-      // Jika PIN salah (422) dari backend, rethrow pesan error agar user tahu
-      final errorStr = e.toString().toLowerCase();
-      if (errorStr.contains('tidak sesuai') || errorStr.contains('pin salah') || errorStr.contains('422')) {
-        throw Exception('PIN transaksi tidak sesuai. Silakan coba lagi.');
-      }
-      if (AppConfig.isMockupEnabled) {
-        // Jika mode demo / offline / unauthenticated pada local testing:
-        return 'PIN-TOKEN-DEMO-${DateTime.now().millisecondsSinceEpoch}';
-      }
-      rethrow;
+    final revision = AppConfig.mockupRevision;
+    final challengeId = await _remoteSource.requestPinChallenge();
+    if (revision != AppConfig.mockupRevision) {
+      throw StateError('Mode aplikasi berubah. Silakan ulangi pembayaran.');
     }
+    final pinToken = await _remoteSource.verifyPin(
+      challengeId: challengeId,
+      pin: pin,
+      purpose: 'transaction',
+    );
+    if (revision != AppConfig.mockupRevision) {
+      throw StateError('Mode aplikasi berubah. Silakan ulangi pembayaran.');
+    }
+    return pinToken;
   }
 
   /// Otorisasi Biometrik (Mengambil PIN terenkripsi dari Android Keystore)
@@ -56,6 +50,9 @@ class TransactionRepository {
     required String idempotencyKey,
     required String pinToken,
   }) async {
+    if (!AppConfig.isMockupEnabled && pinToken.startsWith('PIN-TOKEN-DEMO-')) {
+      throw StateError('Otorisasi demo tidak berlaku untuk pembayaran live.');
+    }
     final res = await _remoteSource.executePayment(
       skuCode: skuCode,
       customerNumber: customerNumber,

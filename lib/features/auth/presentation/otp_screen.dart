@@ -67,7 +67,12 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
-          onPressed: () => context.pop(),
+          onPressed: isLoading
+              ? null
+              : () {
+                  ref.read(authNotifierProvider.notifier).cancelOtp();
+                  context.pop();
+                },
         ),
       ),
       body: SafeArea(

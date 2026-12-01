@@ -37,5 +37,6 @@ class ApiEndpoints {
   static const String walletChannels = '/wallet/channels';
   static const String walletMutations = '/wallet/mutations';
   static const String walletTopup = '/wallet/topup';
+  static String walletTopupDetail(int id) => '$walletTopup/$id';
 }
 

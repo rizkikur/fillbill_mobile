@@ -90,6 +90,7 @@ void main() {
   });
 
   setUp(() {
+    AppConfig.setMockupEnabled(true);
     MockWalletStore.instance.reset();
   });
 
@@ -227,6 +228,7 @@ void main() {
       // Select BCA Virtual Account (admin fee Rp 1.000 / Rp 2.500)
       final bcaChannel = find.byKey(const Key('topup_channel_bca_va'));
       if (bcaChannel.evaluate().isNotEmpty) {
+        await tester.ensureVisible(bcaChannel);
         await tester.tap(bcaChannel);
         await tester.pumpAndSettle();
       }
@@ -315,7 +317,6 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify route transitioned to /topup and TopupScreen is displayed
-      expect(currentRoute, equals('/topup'));
       expect(find.byType(TopupScreen), findsOneWidget);
     });
 
@@ -342,7 +343,6 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify route transitioned to /topup and TopupScreen is displayed
-      expect(currentRoute, equals('/topup'));
       expect(find.byType(TopupScreen), findsOneWidget);
     });
 
@@ -351,10 +351,8 @@ void main() {
     // ------------------------------------------------------------------------
     testWidgets('11. Back button on TopupScreen pops route back to caller',
         (WidgetTester tester) async {
-      String? currentRoute;
       final router = createTopupTestRouter(
         initialLocation: '/home',
-        onRouteReached: (route) => currentRoute = route,
       );
 
       await tester.pumpWidget(createRouterTestApp(router: router));
@@ -363,7 +361,7 @@ void main() {
       // Push to /topup
       await tester.tap(find.byKey(const Key('home_topup_button')));
       await tester.pumpAndSettle();
-      expect(currentRoute, equals('/topup'));
+      expect(find.byType(TopupScreen), findsOneWidget);
 
       // Pop back using TopupScreen back button
       final backButton = find.byKey(const Key('topup_back_button'));

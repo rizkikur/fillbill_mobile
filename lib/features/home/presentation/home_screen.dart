@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/currency_formatter.dart';
@@ -8,6 +9,9 @@ import '../../../core/widgets/status_badge.dart';
 import '../../auth/presentation/auth_notifier.dart';
 import '../../products/domain/product_entity.dart';
 import '../../products/presentation/product_notifier.dart';
+import '../../transactions/presentation/pending_payment_banner.dart';
+import '../../wallet/presentation/widgets/pending_topup_banner.dart';
+import '../../wallet/data/mock_wallet_store.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -29,10 +33,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final authState = ref.watch(authNotifierProvider);
     final homeState = ref.watch(homeNotifierProvider);
-    final userName = authState.user?.name.isNotEmpty == true ? authState.user!.name : 'Budi Santoso';
+    final userName = authState.user?.name.isNotEmpty == true
+        ? authState.user!.name
+        : 'Budi Santoso';
+    final liveBalance = homeState.data?.balanceDisplay;
     final balanceDisplay = homeState.isBalanceHidden
         ? '••••••••'
-        : CurrencyFormatter.clean(homeState.data?.balanceDisplay ?? 'Rp. 250.000');
+        : AppConfig.isMockupEnabled
+            ? CurrencyFormatter.clean(MockWalletStore.instance.balanceDisplay)
+            : liveBalance == null
+                ? 'Belum tersedia'
+                : CurrencyFormatter.clean(liveBalance);
 
     return Scaffold(
       backgroundColor: AppColors.bgLight,
@@ -48,12 +59,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _buildHeader(context, userName),
+                const PendingPaymentBanner(),
+                const PendingTopupBanner(),
                 const SizedBox(height: 20),
-                _buildBalanceCard(context, ref, balanceDisplay, homeState.isBalanceHidden),
+                _buildBalanceCard(
+                    context, ref, balanceDisplay, homeState.isBalanceHidden),
                 const SizedBox(height: 24),
                 _buildCategoryGrid(context),
                 const SizedBox(height: 28),
-                _buildRecentTransactions(context, homeState.data?.recentTransactions ?? []),
+                _buildRecentTransactions(
+                    context, homeState.data?.recentTransactions ?? []),
               ],
             ),
           ),
@@ -70,9 +85,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Halo, Selamat Datang! 👋', style: AppTypography.bodySmall),
+              Text('Selamat datang,', style: AppTypography.bodySmall),
               const SizedBox(height: 2),
-              Text(name, style: AppTypography.titleLarge, overflow: TextOverflow.ellipsis),
+              Text(name,
+                  style: AppTypography.titleLarge,
+                  overflow: TextOverflow.ellipsis),
             ],
           ),
         ),
@@ -111,7 +128,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     decoration: BoxDecoration(
                       color: AppColors.error,
                       shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.surfaceWhite, width: 1.5),
+                      border:
+                          Border.all(color: AppColors.surfaceWhite, width: 1.5),
                     ),
                   ),
                 ),
@@ -123,12 +141,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  Widget _buildBalanceCard(BuildContext context, WidgetRef ref, String balance, bool isHidden) {
+  Widget _buildBalanceCard(
+      BuildContext context, WidgetRef ref, String balance, bool isHidden) {
     final cardBg = AppColors.primaryNavy;
     final isLightCard = cardBg.computeLuminance() > 0.42;
-    final cardTextColor = isLightCard ? const Color(0xFF0F172A) : AppColors.textWhite;
-    final cardSubtextColor = isLightCard ? const Color(0xFF334155) : AppColors.textTertiary;
-    final iconColor = isLightCard ? const Color(0xFF0F172A) : AppColors.textWhite;
+    final cardTextColor =
+        isLightCard ? const Color(0xFF0F172A) : AppColors.textWhite;
+    final cardSubtextColor =
+        isLightCard ? const Color(0xFF334155) : AppColors.textTertiary;
+    final iconColor =
+        isLightCard ? const Color(0xFF0F172A) : AppColors.textWhite;
 
     return Container(
       width: double.infinity,
@@ -161,12 +183,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
                 icon: Icon(
-                  isHidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                  isHidden
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
                   color: iconColor,
                   size: 20,
                 ),
                 onPressed: () {
-                  ref.read(homeNotifierProvider.notifier).toggleBalanceVisibility();
+                  ref
+                      .read(homeNotifierProvider.notifier)
+                      .toggleBalanceVisibility();
                 },
               ),
             ],
@@ -191,21 +217,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     icon: Icon(
                       Icons.add_circle_outline,
                       size: 18,
-                      color: isLightCard ? const Color(0xFF0F172A) : AppColors.textWhite,
+                      color: isLightCard
+                          ? const Color(0xFF0F172A)
+                          : AppColors.textWhite,
                     ),
                     label: Text(
                       'Top Up',
                       style: AppTypography.labelLarge.copyWith(
-                        color: isLightCard ? const Color(0xFF0F172A) : AppColors.textWhite,
+                        color: isLightCard
+                            ? const Color(0xFF0F172A)
+                            : AppColors.textWhite,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: isLightCard ? Colors.white : AppColors.accentEmerald,
-                      foregroundColor: isLightCard ? const Color(0xFF0F172A) : AppColors.textWhite,
+                      backgroundColor:
+                          isLightCard ? Colors.white : AppColors.accentEmerald,
+                      foregroundColor: isLightCard
+                          ? const Color(0xFF0F172A)
+                          : AppColors.textWhite,
                       elevation: isLightCard ? 2 : 0,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14)),
                     ),
                   ),
                 ),
@@ -219,12 +253,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     icon: Icon(
                       Icons.history_rounded,
                       size: 18,
-                      color: isLightCard ? const Color(0xFF0F172A) : AppColors.textWhite,
+                      color: isLightCard
+                          ? const Color(0xFF0F172A)
+                          : AppColors.textWhite,
                     ),
                     label: Text(
                       'Riwayat',
                       style: AppTypography.labelLarge.copyWith(
-                        color: isLightCard ? const Color(0xFF0F172A) : AppColors.textWhite,
+                        color: isLightCard
+                            ? const Color(0xFF0F172A)
+                            : AppColors.textWhite,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -232,7 +270,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       backgroundColor: isLightCard
                           ? Colors.white.withValues(alpha: 0.85)
                           : Colors.white.withValues(alpha: 0.12),
-                      foregroundColor: isLightCard ? const Color(0xFF0F172A) : AppColors.textWhite,
+                      foregroundColor: isLightCard
+                          ? const Color(0xFF0F172A)
+                          : AppColors.textWhite,
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       side: BorderSide(
@@ -240,7 +280,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             ? Colors.black.withValues(alpha: 0.08)
                             : Colors.white.withValues(alpha: 0.18),
                       ),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14)),
                     ),
                   ),
                 ),
@@ -254,20 +295,60 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _buildCategoryGrid(BuildContext context) {
     final categories = [
-      {'name': 'Pulsa', 'code': 'pulsa', 'icon': Icons.phone_android, 'color': Colors.blue},
-      {'name': 'Paket Data', 'code': 'paket_data', 'icon': Icons.wifi, 'color': Colors.indigo},
-      {'name': 'Token PLN', 'code': 'token_listrik', 'icon': Icons.bolt, 'color': Colors.amber},
-      {'name': 'Tagihan PLN', 'code': 'tagihan_listrik', 'icon': Icons.receipt_long, 'color': Colors.orange},
-      {'name': 'E-Money', 'code': 'emoney', 'icon': Icons.account_balance_wallet, 'color': Colors.teal},
-      {'name': 'PDAM Air', 'code': 'pdam', 'icon': Icons.water_drop, 'color': Colors.lightBlue},
-      {'name': 'BPJS', 'code': 'bpjs', 'icon': Icons.health_and_safety, 'color': Colors.green},
-      {'name': 'Voucher Game', 'code': 'game', 'icon': Icons.sports_esports, 'color': Colors.purple},
+      {
+        'name': 'Pulsa',
+        'code': 'pulsa',
+        'icon': Icons.phone_android,
+        'color': Colors.blue
+      },
+      {
+        'name': 'Paket Data',
+        'code': 'paket_data',
+        'icon': Icons.wifi,
+        'color': Colors.indigo
+      },
+      {
+        'name': 'Token PLN',
+        'code': 'token_listrik',
+        'icon': Icons.bolt,
+        'color': Colors.amber
+      },
+      {
+        'name': 'Tagihan PLN',
+        'code': 'tagihan_listrik',
+        'icon': Icons.receipt_long,
+        'color': Colors.orange
+      },
+      {
+        'name': 'E-Money',
+        'code': 'emoney',
+        'icon': Icons.account_balance_wallet,
+        'color': Colors.teal
+      },
+      {
+        'name': 'PDAM Air',
+        'code': 'pdam',
+        'icon': Icons.water_drop,
+        'color': Colors.lightBlue
+      },
+      {
+        'name': 'BPJS',
+        'code': 'bpjs',
+        'icon': Icons.health_and_safety,
+        'color': Colors.green
+      },
+      {
+        'name': 'Voucher Game',
+        'code': 'game',
+        'icon': Icons.sports_esports,
+        'color': Colors.purple
+      },
     ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Layanan PPOB', style: AppTypography.titleMedium),
+        Text('Layanan', style: AppTypography.titleMedium),
         const SizedBox(height: 14),
         GridView.builder(
           shrinkWrap: true,
@@ -320,7 +401,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       color: (cat['color'] as Color).withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: Icon(cat['icon'] as IconData, color: cat['color'] as Color, size: 26),
+                    child: Icon(cat['icon'] as IconData,
+                        color: cat['color'] as Color, size: 26),
                   ),
                   const SizedBox(height: 6),
                   Text(
@@ -341,7 +423,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  Widget _buildRecentTransactions(BuildContext context, List<HomeRecentTransaction> recentList) {
+  Widget _buildRecentTransactions(
+      BuildContext context, List<HomeRecentTransaction> recentList) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -353,7 +436,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               onPressed: () => context.go('/transactions'),
               child: Text(
                 'Lihat Semua',
-                style: AppTypography.labelMedium.copyWith(color: AppColors.accentEmeraldDark),
+                style: AppTypography.labelMedium
+                    .copyWith(color: AppColors.accentEmeraldDark),
               ),
             ),
           ],
@@ -371,7 +455,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             child: Center(
               child: Text(
                 'Belum ada transaksi terkini',
-                style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+                style: AppTypography.bodySmall
+                    .copyWith(color: AppColors.textSecondary),
               ),
             ),
           )
@@ -400,7 +485,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         color: AppColors.accentMint,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Icon(Icons.receipt_long_rounded, color: AppColors.accentEmeraldDark),
+                      child: Icon(Icons.receipt_long_rounded,
+                          color: AppColors.accentEmeraldDark),
                     ),
                     const SizedBox(width: 14),
                     Expanded(

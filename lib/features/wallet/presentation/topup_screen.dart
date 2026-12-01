@@ -11,9 +11,10 @@ import '../../products/presentation/product_notifier.dart';
 import '../data/mock_wallet_store.dart';
 import '../data/wallet_repository.dart';
 import '../domain/wallet_entity.dart';
-import 'snap_webview_screen.dart';
+import 'topup_payment_flow.dart';
 import 'wallet_notifier.dart';
 import 'widgets/payment_simulation_sheet.dart';
+import 'widgets/pending_topup_banner.dart';
 
 /// Full Top Up Screen for FillBill Mobile (Milestone 3).
 /// Supports preset nominal chips, custom Rupiah text field with real-time formatting,
@@ -31,11 +32,11 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
 
   // 6 Quick-Pick Nominal Presets (in cents: rupiah * 100)
   static const List<int> presetNominals = [
-    2000000,   // Rp 20.000
-    5000000,   // Rp 50.000
-    10000000,  // Rp 100.000
-    20000000,  // Rp 200.000
-    50000000,  // Rp 500.000
+    2000000, // Rp 20.000
+    5000000, // Rp 50.000
+    10000000, // Rp 100.000
+    20000000, // Rp 200.000
+    50000000, // Rp 500.000
     100000000, // Rp 1.000.000
   ];
 
@@ -48,7 +49,7 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
     100000000: Key('topup_chip_1000000'),
   };
 
-  static const int minNominalCents = 1000000;    // Rp 10.000
+  static const int minNominalCents = 1000000; // Rp 10.000
   static const int maxNominalCents = 1000000000; // Rp 10.000.000
 
   @override
@@ -114,7 +115,7 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
     // Dynamic Balance calculation
     final rawBalance = AppConfig.isMockupEnabled
         ? MockWalletStore.instance.balanceDisplay
-        : (homeState.data?.balanceDisplay ?? 'Rp 250.000');
+        : (homeState.data?.balanceDisplay ?? 'Belum tersedia');
     final activeBalance = homeState.isBalanceHidden ? '••••••••' : rawBalance;
 
     final currentCents = walletState.selectedNominalCents;
@@ -165,6 +166,7 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
           children: [
             // 1. Balance Header Card
             _buildBalanceHeaderCard(activeBalance, homeState.isBalanceHidden),
+            const PendingTopupBanner(),
 
             const SizedBox(height: 24),
 
@@ -217,9 +219,10 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
       bottomNavigationBar: _buildStickyBottomCta(
         totalPaymentCents: totalPaymentCents,
         isValid: isValid && selectedChannel != null,
-        isLoading: walletState.isLoading,
+        isLoading: walletState.isLoading || walletState.isTopupInProgress,
         onPressed: selectedChannel != null
-            ? () => _handleProceedPayment(context, selectedChannel, currentCents)
+            ? () =>
+                _handleProceedPayment(context, selectedChannel, currentCents)
             : () {},
       ),
     );
@@ -279,12 +282,16 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
                 icon: Icon(
-                  isHidden ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+                  isHidden
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
                   color: Colors.white.withValues(alpha: 0.85),
                   size: 20,
                 ),
                 onPressed: () {
-                  ref.read(homeNotifierProvider.notifier).toggleBalanceVisibility();
+                  ref
+                      .read(homeNotifierProvider.notifier)
+                      .toggleBalanceVisibility();
                 },
               ),
             ],
@@ -338,12 +345,17 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
               borderRadius: BorderRadius.circular(12),
               child: Container(
                 width: itemWidth,
-                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
                 decoration: BoxDecoration(
-                  color: isSelected ? AppColors.neoGreenSurface : AppColors.surfaceWhite,
+                  color: isSelected
+                      ? AppColors.neoGreenSurface
+                      : AppColors.surfaceWhite,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: isSelected ? AppColors.neoGreen : AppColors.borderLight,
+                    color: isSelected
+                        ? AppColors.neoGreenDark
+                        : AppColors.borderLight,
                     width: isSelected ? 2.0 : 1.0,
                   ),
                   boxShadow: isSelected
@@ -383,7 +395,9 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
                               color: isSelected
                                   ? AppColors.neoGreenContrast
                                   : AppColors.textPrimary,
-                              fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                              fontWeight: isSelected
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
                               fontSize: 12.5,
                             ),
                             maxLines: 1,
@@ -411,7 +425,7 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Atau Masukkan Nominal Sendiri',
+          'Nominal lainnya',
           style: AppTypography.labelMedium.copyWith(
             fontWeight: FontWeight.w600,
             color: AppColors.textPrimary,
@@ -440,15 +454,19 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
             ),
             suffixIcon: _amountController.text.isNotEmpty
                 ? IconButton(
-                    icon: const Icon(Icons.cancel_rounded, size: 18, color: AppColors.textTertiary),
+                    icon: const Icon(Icons.cancel_rounded,
+                        size: 18, color: AppColors.textTertiary),
                     onPressed: _clearAmount,
                   )
                 : null,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: BorderSide(
-                color: validationError != null ? AppColors.error : AppColors.borderLight,
+                color: validationError != null
+                    ? AppColors.error
+                    : AppColors.borderLight,
               ),
             ),
             enabledBorder: OutlineInputBorder(
@@ -456,14 +474,18 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
               borderSide: BorderSide(
                 color: validationError != null
                     ? AppColors.error
-                    : (isValid ? AppColors.accentEmerald : AppColors.borderLight),
+                    : (isValid
+                        ? AppColors.accentEmerald
+                        : AppColors.borderLight),
                 width: isValid ? 1.5 : 1.0,
               ),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: BorderSide(
-                color: validationError != null ? AppColors.error : AppColors.primaryNavy,
+                color: validationError != null
+                    ? AppColors.error
+                    : AppColors.primaryNavy,
                 width: 2.0,
               ),
             ),
@@ -475,7 +497,8 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
             key: const Key('topup_validation_warning'),
             child: Row(
               children: [
-                const Icon(Icons.error_outline_rounded, color: AppColors.error, size: 14),
+                const Icon(Icons.error_outline_rounded,
+                    color: AppColors.error, size: 14),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
@@ -558,62 +581,77 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
                 final isSelected = selectedChannel?.code == channel.code;
                 final channelKey = Key('topup_channel_${channel.code}');
 
-                return Container(
-                  key: channelKey,
-                  margin: const EdgeInsets.only(bottom: 8),
-                  decoration: BoxDecoration(
-                    color: isSelected ? AppColors.neoGreenSurface : AppColors.surfaceWhite,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isSelected ? AppColors.neoGreen : AppColors.borderLight,
-                      width: isSelected ? 1.5 : 1.0,
-                    ),
-                  ),
-                  child: Material(
-                    color: Colors.transparent,
-                    child: ListTile(
-                    dense: true,
-                    onTap: () {
-                      ref.read(walletNotifierProvider.notifier).selectChannel(channel);
-                    },
-                    leading: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: isSelected ? AppColors.neoGreenLight : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                        channel.code.contains('va')
-                            ? Icons.account_balance_rounded
-                            : (channel.code.contains('manual')
-                                ? Icons.payments_outlined
-                                : Icons.qr_code_2_rounded),
-                        color: isSelected ? AppColors.neoGreenContrast : AppColors.primaryNavy,
-                        size: 20,
+                return Semantics(
+                  button: true,
+                  selected: isSelected,
+                  label: '${channel.name}, biaya ${channel.feeDisplay}',
+                  child: Container(
+                    key: channelKey,
+                    margin: const EdgeInsets.only(bottom: 8),
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? AppColors.neoGreenSurface
+                          : AppColors.surfaceWhite,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isSelected
+                            ? AppColors.neoGreenDark
+                            : AppColors.borderLight,
+                        width: isSelected ? 1.5 : 1.0,
                       ),
                     ),
-                    title: Text(
-                      channel.name,
-                      style: AppTypography.labelMedium.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                    subtitle: Text(
-                      'Biaya: ${channel.feeDisplay}',
-                      style: AppTypography.bodySmall.copyWith(fontSize: 11),
-                    ),
-                    trailing: isSelected
-                        ? const Icon(
-                            Icons.check_circle_rounded,
-                            color: AppColors.neoGreenDark,
-                            size: 22,
-                          )
-                        : const Icon(
-                            Icons.radio_button_unchecked_rounded,
-                            color: AppColors.textTertiary,
-                            size: 22,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: ListTile(
+                        minVerticalPadding: 10,
+                        onTap: () {
+                          ref
+                              .read(walletNotifierProvider.notifier)
+                              .selectChannel(channel);
+                        },
+                        leading: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? AppColors.neoGreenLight
+                                : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(8),
                           ),
+                          child: Icon(
+                            channel.code.contains('va')
+                                ? Icons.account_balance_rounded
+                                : (channel.code.contains('manual')
+                                    ? Icons.payments_outlined
+                                    : Icons.qr_code_2_rounded),
+                            color: isSelected
+                                ? AppColors.neoGreenContrast
+                                : AppColors.primaryNavy,
+                            size: 20,
+                          ),
+                        ),
+                        title: Text(
+                          channel.name,
+                          style: AppTypography.labelMedium.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Biaya: ${channel.feeDisplay}',
+                          style: AppTypography.bodySmall.copyWith(fontSize: 11),
+                        ),
+                        trailing: isSelected
+                            ? const Icon(
+                                Icons.check_circle_rounded,
+                                color: AppColors.neoGreenDark,
+                                size: 22,
+                              )
+                            : const Icon(
+                                Icons.radio_button_unchecked_rounded,
+                                color: AppColors.textTertiary,
+                                size: 22,
+                              ),
+                      ),
                     ),
                   ),
                 );
@@ -652,7 +690,8 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
         children: [
           Text(
             'Ringkasan Pembayaran',
-            style: AppTypography.labelLarge.copyWith(fontWeight: FontWeight.bold),
+            style:
+                AppTypography.labelLarge.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 12),
           _buildSummaryRow(
@@ -706,7 +745,8 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
       children: [
         Text(
           label,
-          style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+          style:
+              AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
         ),
         Text(
           value,
@@ -749,14 +789,16 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Total Tagihan',
+                    'Total pembayaran',
                     style: AppTypography.bodySmall.copyWith(
                       color: AppColors.textSecondary,
                       fontSize: 11,
                     ),
                   ),
                   Text(
-                    isValid ? CurrencyFormatter.formatCents(totalPaymentCents) : 'Rp 0',
+                    isValid
+                        ? CurrencyFormatter.formatCents(totalPaymentCents)
+                        : 'Rp 0',
                     style: AppTypography.labelLarge.copyWith(
                       fontWeight: FontWeight.w800,
                       color: AppColors.primaryNavy,
@@ -790,7 +832,8 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
                           width: 20,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(Colors.white),
                           ),
                         )
                       : Text(
@@ -826,15 +869,18 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
           SnackBar(
             backgroundColor: AppColors.primaryNavy,
             behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             content: Row(
               children: [
-                const Icon(Icons.check_circle_rounded, color: AppColors.neoGreen),
+                const Icon(Icons.check_circle_rounded,
+                    color: AppColors.neoGreen),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     'Top Up ${CurrencyFormatter.formatCents(currentCents)} Berhasil! Saldo telah bertambah.',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.bold),
                   ),
                 ),
               ],
@@ -844,31 +890,9 @@ class _TopupScreenState extends ConsumerState<TopupScreen> {
         );
       }
     } else {
-      final topupResult = await ref.read(walletNotifierProvider.notifier).proceedTopup();
-      if (topupResult != null && context.mounted) {
-        if (topupResult.paymentUrl.isNotEmpty) {
-          final isSuccess = await Navigator.of(context).push<bool>(
-            MaterialPageRoute(
-              builder: (context) => SnapWebviewScreen(paymentUrl: topupResult.paymentUrl),
-            ),
-          );
-
-          if (isSuccess == true && mounted) {
-            await ref.read(homeNotifierProvider.notifier).fetchDashboard();
-            await ref.read(walletNotifierProvider.notifier).fetchMutations();
-            if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                backgroundColor: AppColors.accentEmeraldDark,
-                behavior: SnackBarBehavior.floating,
-                content: const Text('Pembayaran berhasil! Saldo dompet Anda telah bertambah.'),
-              ),
-            );
-            if (Navigator.of(context).canPop()) {
-              Navigator.of(context).pop();
-            }
-          }
-        }
+      final paid = await runLiveTopup(context, ref);
+      if (paid && context.mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
       }
     }
   }

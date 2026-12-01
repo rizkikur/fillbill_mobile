@@ -3,6 +3,7 @@ class TransactionEntity {
   final String? referenceNo;
   final String skuCode;
   final String productName;
+  final String? productCategoryCode;
   final String customerNumber;
   final int amountCents;
   final String amountDisplay;
@@ -20,6 +21,7 @@ class TransactionEntity {
     this.referenceNo,
     required this.skuCode,
     required this.productName,
+    this.productCategoryCode,
     required this.customerNumber,
     required this.amountCents,
     required this.amountDisplay,
@@ -35,21 +37,38 @@ class TransactionEntity {
 
   String get displayId => referenceNo ?? '#$id';
 
-  /// Serial Number riil / Token PLN untuk dicetak di struk (jika null/kosong, fallback ke providerRef)
+  static bool _isPlnToken(String sku, String name, String? category) {
+    final code = sku.toUpperCase();
+    final label = name.toLowerCase();
+    return category == 'token_listrik' ||
+        RegExp(r'^PLN[-_]?(?:TOKEN|PRE|[0-9])').hasMatch(code) ||
+        (label.contains('pln') && label.contains('token'));
+  }
+
+  bool get isPlnToken => _isPlnToken(skuCode, productName, productCategoryCode);
+
   String get effectiveSerialNumber {
-    if (serialNumber != null && serialNumber!.trim().isNotEmpty && serialNumber != '-') {
-      return serialNumber!.trim();
+    final serial = serialNumber?.trim();
+    if (isPlnToken) {
+      final digits = serial?.replaceAll(RegExp(r'[\s-]'), '');
+      return digits != null && RegExp(r'^\d{20}$').hasMatch(digits)
+          ? serial!
+          : '-';
     }
+    if (serial != null && serial.isNotEmpty && serial != '-') return serial;
     return providerRef ?? '-';
   }
 
   factory TransactionEntity.fromJson(Map<String, dynamic> json) {
     String pName = '';
     String sku = '';
+    String? categoryCode = json['category_code']?.toString();
     if (json['product'] is Map) {
       final pMap = json['product'] as Map;
       pName = pMap['name']?.toString() ?? '';
       sku = pMap['sku_code']?.toString() ?? '';
+      final category = pMap['category'];
+      if (category is Map) categoryCode = category['code']?.toString();
     } else {
       pName = json['product_name']?.toString() ?? '';
       sku = json['sku_code']?.toString() ?? '';
@@ -60,6 +79,7 @@ class TransactionEntity {
       referenceNo: json['reference_no']?.toString(),
       skuCode: sku,
       productName: pName,
+      productCategoryCode: categoryCode,
       customerNumber: json['customer_number'] as String? ?? '',
       amountCents: json['amount'] as int? ?? json['amount_cents'] as int? ?? 0,
       amountDisplay: json['amount_display'] as String? ?? '',
@@ -67,7 +87,10 @@ class TransactionEntity {
       sellPriceDisplay: json['sell_price_display'] as String? ?? '',
       status: (json['status'] as String? ?? 'pending').toLowerCase(),
       providerRef: json['provider_ref'] as String?,
-      serialNumber: json['serial_number'] as String? ?? json['serial_no'] as String? ?? json['token'] as String?,
+      serialNumber: json['serial_number'] as String? ??
+          (_isPlnToken(sku, pName, categoryCode)
+              ? null
+              : json['serial_no'] as String? ?? json['token'] as String?),
       failureReason: json['failure_reason'] as String?,
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
       updatedAt: json['updated_at'] != null ? DateTime.tryParse(json['updated_at'].toString()) : null,
@@ -96,6 +119,7 @@ class TransactionEntity {
       referenceNo: referenceNo ?? this.referenceNo,
       skuCode: skuCode ?? this.skuCode,
       productName: productName ?? this.productName,
+      productCategoryCode: productCategoryCode,
       customerNumber: customerNumber ?? this.customerNumber,
       amountCents: amountCents ?? this.amountCents,
       amountDisplay: amountDisplay ?? this.amountDisplay,

@@ -11,6 +11,12 @@ class ProductEntity {
   final String provider;
   final String? categoryCode;
   final bool isActive;
+  final String? providerCode;
+  final String? operatorCode;
+  final int? baseAmountCents;
+  final bool isOpenAmount;
+  final int? minAmountCents;
+  final int? maxAmountCents;
 
   const ProductEntity({
     required this.id,
@@ -25,6 +31,12 @@ class ProductEntity {
     required this.provider,
     this.categoryCode,
     required this.isActive,
+    this.providerCode,
+    this.operatorCode,
+    this.baseAmountCents,
+    this.isOpenAmount = false,
+    this.minAmountCents,
+    this.maxAmountCents,
   });
 
   factory ProductEntity.fromJson(Map<String, dynamic> json) {
@@ -43,6 +55,12 @@ class ProductEntity {
           ? (json['category'] is Map ? json['category']['code'] as String? : null)
           : null,
       isActive: json['is_active'] as bool? ?? true,
+      providerCode: json['provider_code'] as String?,
+      operatorCode: json['operator_code'] as String?,
+      baseAmountCents: json['base_amount'] as int?,
+      isOpenAmount: json['open_amount'] as bool? ?? false,
+      minAmountCents: json['min_amount'] as int?,
+      maxAmountCents: json['max_amount'] as int?,
     );
   }
 }

@@ -8,10 +8,7 @@ void main() {
       final json = {
         'id': 101,
         'user_id': 1,
-        'product': {
-          'name': 'Telkomsel Data 10GB',
-          'sku_code': 'TD10GB',
-        },
+        'product': {'name': 'Telkomsel Data 10GB', 'sku_code': 'TD10GB'},
         'customer_number': '081234567890',
         'sell_price': 52000,
         'sell_price_display': 'Rp 52.000',
@@ -29,30 +26,57 @@ void main() {
       expect(tx.customerNumber, '081234567890');
     });
 
-    test('TransactionEntity prioritizes serial_number over provider_ref in effectiveSerialNumber', () {
+    test(
+      'TransactionEntity prioritizes serial_number over provider_ref in effectiveSerialNumber',
+      () {
+        final json = {
+          'id': 102,
+          'product_name': 'PLN Token Rp 20.000',
+          'customer_number': '12000000001',
+          'sell_price_display': 'Rp 20.500',
+          'status': 'success',
+          'provider_ref': 'REF-MLINK-99120',
+          'serial_number': '3797-4760-0161-1083-4669',
+        };
+
+        final tx = TransactionEntity.fromJson(json);
+        expect(tx.providerRef, 'REF-MLINK-99120');
+        expect(tx.serialNumber, '3797-4760-0161-1083-4669');
+        expect(tx.effectiveSerialNumber, '3797-4760-0161-1083-4669');
+      },
+    );
+
+    test('PLN token requires the canonical 20-digit serial number', () {
       final json = {
-        'id': 102,
-        'product_name': 'PLN Token Rp 20.000',
-        'customer_number': '12000000001',
-        'sell_price_display': 'Rp 20.500',
-        'status': 'success',
-        'provider_ref': 'REF-MLINK-99120',
-        'serial_number': '3797-4760-0161-1083-4669',
+        'product': {
+          'name': 'Listrik Prabayar',
+          'sku_code': 'DEMO',
+          'category': {'code': 'token_listrik'},
+        },
+        'provider_ref': '1234-5678-9012-3456-7890',
+        'token': '1234-5678-9012-3456-7890',
       };
 
-      final tx = TransactionEntity.fromJson(json);
-      expect(tx.providerRef, 'REF-MLINK-99120');
-      expect(tx.serialNumber, '3797-4760-0161-1083-4669');
-      expect(tx.effectiveSerialNumber, '3797-4760-0161-1083-4669');
+      final missing = TransactionEntity.fromJson(json);
+      expect(missing.isPlnToken, isTrue);
+      expect(missing.effectiveSerialNumber, '-');
+      expect(
+        missing.copyWith(serialNumber: 'REF-99120').effectiveSerialNumber,
+        '-',
+      );
+      expect(
+        TransactionEntity.fromJson({
+          ...json,
+          'serial_number': '3797-4760-0161-1083-4669',
+        }).effectiveSerialNumber,
+        '3797-4760-0161-1083-4669',
+      );
     });
 
     test('InquiryEntity serialization', () {
       final json = {
         'id': 99,
-        'product': {
-          'name': 'PLN Prepaid 50k',
-          'sku_code': 'PLNPRE50',
-        },
+        'product': {'name': 'PLN Prepaid 50k', 'sku_code': 'PLNPRE50'},
         'customer_number': '14234567890',
         'amount': 50000,
         'amount_display': 'Rp 50.000',

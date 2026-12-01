@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
@@ -138,7 +139,7 @@ class _PhoneInputScreenState extends ConsumerState<PhoneInputScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        '💡 OTP masuk & PIN transaksi untuk testing: 123456',
+                        'OTP mengikuti kode terbaru dari backend. PIN demo: 123456.',
                         style: AppTypography.bodySmall.copyWith(fontSize: 11, color: AppColors.textSecondary),
                       ),
                     ],
@@ -176,6 +177,8 @@ class _PhoneInputScreenState extends ConsumerState<PhoneInputScreen> {
                   label: 'Nomor WhatsApp',
                   hint: '812 3456 7890',
                   keyboardType: TextInputType.phone,
+                  inputFormatters: const [_IndonesianPhoneInputFormatter()],
+                  maxLength: 13,
                   readOnly: isNeedRegistration,
                   prefix: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
@@ -188,8 +191,9 @@ class _PhoneInputScreenState extends ConsumerState<PhoneInputScreen> {
                     ),
                   ),
                   validator: (value) {
-                    if (value == null || value.trim().length < 8) {
-                      return 'Masukkan nomor WhatsApp yang valid';
+                    final digits = value?.replaceAll(RegExp(r'\D'), '') ?? '';
+                    if (!RegExp(r'^8\d{8,12}$').hasMatch(digits)) {
+                      return 'Masukkan 9–13 digit nomor setelah +62';
                     }
                     return null;
                   },
@@ -280,6 +284,35 @@ class _PhoneInputScreenState extends ConsumerState<PhoneInputScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _IndonesianPhoneInputFormatter extends TextInputFormatter {
+  const _IndonesianPhoneInputFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    var digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+    if (digits.startsWith('0062')) {
+      digits = digits.substring(4);
+    } else if (digits.startsWith('62')) {
+      digits = digits.substring(2);
+    }
+    if (digits.startsWith('0')) {
+      digits = digits.substring(1);
+    }
+    if (digits.length > 13) {
+      digits = digits.substring(0, 13);
+    }
+
+    return TextEditingValue(
+      text: digits,
+      selection: TextSelection.collapsed(offset: digits.length),
+      composing: TextRange.empty,
     );
   }
 }

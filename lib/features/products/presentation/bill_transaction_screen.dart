@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/config/mockup_provider.dart';
+import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/currency_formatter.dart';
@@ -11,6 +13,7 @@ import '../../../core/widgets/dashed_divider.dart';
 import '../../transactions/domain/transaction_entity.dart';
 import '../../transactions/presentation/pin_dialog.dart';
 import '../../transactions/presentation/receipt_screen.dart';
+import '../domain/product_entity.dart';
 import 'product_notifier.dart';
 
 class BillTransactionScreen extends ConsumerStatefulWidget {
@@ -19,46 +22,72 @@ class BillTransactionScreen extends ConsumerStatefulWidget {
   const BillTransactionScreen({super.key, this.service = 'pdam'});
 
   @override
-  ConsumerState<BillTransactionScreen> createState() => _BillTransactionScreenState();
+  ConsumerState<BillTransactionScreen> createState() =>
+      _BillTransactionScreenState();
 }
 
 class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
-  final TextEditingController _customerNumberController = TextEditingController();
+  final TextEditingController _customerNumberController =
+      TextEditingController();
 
-  final List<String> _pdamProviders = [
-    'PDAM DKI Jakarta (PAM JAYA)',
-    'PDAM Surabaya (Surya Sembada)',
-    'PDAM Kota Bandung (Tirtawening)',
-    'PDAM Kota Semarang (Tirta Moedal)',
-    'PDAM Kota Medan (Tirtanadi)',
-    'PDAM Kota Palembang (Tirta Musi)',
-  ];
-
-  late String _selectedProvider;
+  bool get _isPdam => widget.service == 'pdam';
+  List<ProductEntity> _products = const [];
+  ProductEntity? _selectedProduct;
+  bool _isLoadingCatalog = false;
   bool _isInquiring = false;
-  Map<String, dynamic>? _billDetails;
+  bool _pinOpen = false;
+  int _catalogRevision = 0;
+  int _inquiryRevision = 0;
+  ({InquiryEntity inquiry, String name, String period})? _bill;
 
   @override
   void initState() {
     super.initState();
-    _selectedProvider = _pdamProviders.first;
-    final isMockup = ref.read(mockupModeProvider);
-    if (isMockup) {
-      _customerNumberController.text = widget.service == 'pdam' ? '0189028371' : '8888801234567890';
-      _billDetails = {
-        'noPelanggan': widget.service == 'pdam' ? '0189028371' : '8888801234567890',
-        'nama': widget.service == 'pdam' ? 'AHMAD SYARIFUDDIN' : 'KELUARGA BUDI SANTOSO (3 JIWA)',
-        'layanan': widget.service == 'pdam' ? 'Perumda Tirtawening Kota' : 'BPJS Kesehatan Kelas 1',
-        'periode': 'Nov 2026',
-        'pemakaian': widget.service == 'pdam' ? '28 m³ (001240 - 001268)' : '1 Bulan (3 Peserta)',
-        'tagihan': widget.service == 'pdam' ? 'Rp 142.500' : 'Rp 450.000',
-        'admin': 'Rp 2.500',
-        'total': widget.service == 'pdam' ? 'Rp 145.000' : 'Rp 452.500',
-      };
-    } else {
-      _customerNumberController.clear();
-      _billDetails = null;
-    }
+    final demo = ref.read(mockupModeProvider);
+    if (demo) _fillDemoNumber();
+    _loadCatalog(demo);
+  }
+
+  void _fillDemoNumber() {
+    _customerNumberController.text = _isPdam
+        ? '0189028371'
+        : '8888801234567890';
+  }
+
+  Future<void> _loadCatalog(bool demo) async {
+    final revision = ++_catalogRevision;
+    setState(() {
+      _products = const [];
+      _selectedProduct = null;
+      _isLoadingCatalog = true;
+      _clearInquiry();
+    });
+
+    final products = demo
+        ? [
+            ProductEntity.fromJson({
+              'sku_code': _isPdam ? 'PDAM_KOTA' : 'BPJSKES',
+              'name': _isPdam ? 'PDAM Demo' : 'BPJS Kesehatan Demo',
+              'product_type': 'postpaid',
+            }),
+          ]
+        : await ref
+              .read(productRepositoryProvider)
+              .getProducts(category: widget.service, type: 'postpaid');
+    if (!mounted || revision != _catalogRevision) return;
+    setState(() {
+      _products = products
+          .where((p) => p.isActive && p.skuCode.isNotEmpty)
+          .toList();
+      _selectedProduct = _products.length == 1 ? _products.single : null;
+      _isLoadingCatalog = false;
+    });
+  }
+
+  void _clearInquiry() {
+    _inquiryRevision++;
+    _isInquiring = false;
+    _bill = null;
   }
 
   @override
@@ -67,100 +96,142 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
     super.dispose();
   }
 
-  void _checkBill() async {
-    final num = _customerNumberController.text.trim();
-    if (num.length < 6) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Masukkan nomor pelanggan yang valid')),
-      );
+  Future<void> _checkBill() async {
+    final product = _selectedProduct;
+    final number = _customerNumberController.text.trim();
+    if (product == null || _isInquiring || _pinOpen) return;
+    if (number.length < 6) {
+      _showMessage('Masukkan nomor pelanggan yang valid.');
       return;
     }
 
+    final revision = ++_inquiryRevision;
     setState(() => _isInquiring = true);
-    final repo = ref.read(productRepositoryProvider);
-    final skuCode = widget.service == 'pdam' ? 'PDAM_KOTA' : 'BPJSKES';
-    final result = await repo.inquirePostpaid(
-      skuCode: skuCode,
-      customerNumber: num,
-    );
+    try {
+      final demo = ref.read(mockupModeProvider);
+      final data = demo
+          ? _demoInquiry(product, number)
+          : await ref
+                .read(productRepositoryProvider)
+                .inquireProduct(
+                  skuCode: product.skuCode,
+                  customerNumber: number,
+                );
+      if (!mounted || revision != _inquiryRevision) return;
 
-    if (!mounted) return;
-    setState(() => _isInquiring = false);
+      final inquiry = InquiryEntity.fromJson(data);
+      final amount = data['amount'];
+      final fee = data['admin_fee'];
+      if (inquiry.id <= 0 ||
+          inquiry.customerNumber != number ||
+          (inquiry.skuCode.isNotEmpty && inquiry.skuCode != product.skuCode) ||
+          inquiry.status != 'success' ||
+          amount is! int ||
+          amount <= 0 ||
+          fee is! int ||
+          fee < 0 ||
+          data['total_amount'] != amount + fee) {
+        throw const AppException(
+          message: 'Data tagihan tidak valid. Silakan cek ulang.',
+        );
+      }
 
-    if (result != null) {
+      final raw = data['raw'];
       setState(() {
-        if (widget.service == 'pdam') {
-          _billDetails = {
-            'id': result['id'],
-            'title': 'Tagihan PDAM Air Bersih',
-            'customerName': result['customer_name'] ?? 'BAMBANG SOEPRAPTO',
-            'customerNo': num,
-            'provider': _selectedProvider,
-            'periode': result['raw']?['bill_period'] ?? 'Bulan Berjalan',
-            'meter': '00241 m³ - 00268 m³ (27 m³)',
-            'tagihan': result['amount_display'] ?? 'Rp 86.400',
-            'denda': 'Rp 0',
-            'admin': result['admin_fee_display'] ?? 'Rp 2.500',
-            'total': CurrencyFormatter.clean(result['amount_display'] ?? 'Rp 88.900'),
-            'sku': skuCode,
-          };
-        } else {
-          _billDetails = {
-            'id': result['id'],
-            'title': 'Iuran BPJS Kesehatan',
-            'customerName': result['customer_name'] ?? 'KELUARGA BUDI SANTOSO',
-            'customerNo': num,
-            'provider': 'BPJS Kesehatan Mandiri',
-            'periode': result['raw']?['bill_period'] ?? 'Bulan Berjalan',
-            'jumlahJiwa': '3 Anggota Keluarga',
-            'tagihan': result['amount_display'] ?? 'Rp 300.000',
-            'denda': 'Rp 0',
-            'admin': result['admin_fee_display'] ?? 'Rp 2.500',
-            'total': CurrencyFormatter.clean(result['amount_display'] ?? 'Rp 302.500'),
-            'sku': skuCode,
-          };
-        }
+        _bill = (
+          inquiry: inquiry,
+          name: data['customer_name']?.toString() ?? '-',
+          period: raw is Map ? raw['bill_period']?.toString() ?? '-' : '-',
+        );
       });
-    } else if (ref.read(mockupModeProvider)) {
-      // Fallback lokal mockup mode
-      setState(() {
-        if (widget.service == 'pdam') {
-          _billDetails = {
-            'title': 'Tagihan PDAM Air Bersih',
-            'customerName': 'BAMBANG SOEPRAPTO',
-            'customerNo': num,
-            'provider': _selectedProvider,
-            'periode': 'Okt - Nov 2026',
-            'meter': '00241 m³ - 00268 m³ (27 m³)',
-            'tagihan': 'Rp 86.400',
-            'denda': 'Rp 0',
-            'admin': 'Rp 2.500',
-            'total': 'Rp 88.900',
-            'sku': skuCode,
-          };
-        } else {
-          _billDetails = {
-            'title': 'Iuran BPJS Kesehatan',
-            'customerName': 'KELUARGA BUDI SANTOSO',
-            'customerNo': num,
-            'provider': 'BPJS Kesehatan Mandiri',
-            'periode': 'Nov 2026 (1 Bulan)',
-            'jumlahJiwa': '3 Anggota Keluarga (Kelas 2)',
-            'tagihan': 'Rp 300.000',
-            'denda': 'Rp 0',
-            'admin': 'Rp 2.500',
-            'total': 'Rp 302.500',
-            'sku': skuCode,
-          };
-        }
-      });
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Tagihan tidak ditemukan atau nomor pelanggan salah.'),
-          backgroundColor: AppColors.error,
+    } catch (error) {
+      if (!mounted || revision != _inquiryRevision) return;
+      _showMessage(
+        error is AppException
+            ? error.message
+            : 'Tagihan belum dapat diperiksa. Coba lagi.',
+      );
+    } finally {
+      if (mounted && revision == _inquiryRevision) {
+        setState(() => _isInquiring = false);
+      }
+    }
+  }
+
+  Map<String, dynamic> _demoInquiry(ProductEntity product, String number) {
+    final amount = _isPdam ? 8640000 : 30000000;
+    const fee = 250000;
+    return {
+      'id': 999,
+      'product': {'sku_code': product.skuCode, 'name': product.name},
+      'customer_number': number,
+      'customer_name': 'Pelanggan Demo',
+      'amount': amount,
+      'admin_fee': fee,
+      'total_amount': amount + fee,
+      'status': 'success',
+    };
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  bool _rejectExpired(InquiryEntity inquiry) {
+    final expiry = inquiry.expiresAt;
+    if (expiry == null || expiry.isAfter(DateTime.now())) return false;
+    setState(_clearInquiry);
+    _showMessage('Inquiry sudah kedaluwarsa. Silakan cek ulang.');
+    return true;
+  }
+
+  Future<void> _payBill() async {
+    final product = _selectedProduct;
+    final inquiry = _bill?.inquiry;
+    if (product == null ||
+        inquiry == null ||
+        _pinOpen ||
+        _rejectExpired(inquiry)) {
+      return;
+    }
+    final revision = _inquiryRevision;
+
+    _pinOpen = true;
+    try {
+      final pin = await PinDialog.show(context);
+      if (!mounted ||
+          revision != _inquiryRevision ||
+          pin == null ||
+          pin.length != 6) {
+        return;
+      }
+      if (_rejectExpired(inquiry)) return;
+
+      final total = inquiry.amountCents + inquiry.adminFeeCents;
+      context.pushReplacement(
+        '/receipt',
+        extra: ReceiptArgs(
+          transaction: TransactionEntity(
+            id: 0,
+            skuCode: product.skuCode,
+            productName: product.name,
+            customerNumber: inquiry.customerNumber,
+            amountCents: inquiry.amountCents,
+            amountDisplay: CurrencyFormatter.formatCents(inquiry.amountCents),
+            sellPriceCents: total,
+            sellPriceDisplay: CurrencyFormatter.formatCents(total),
+            status: 'pending',
+            createdAt: DateTime.now(),
+          ),
+          pinToExecute: pin,
+          inquiryId: inquiry.id,
+          amount: inquiry.amountCents,
         ),
       );
+    } finally {
+      _pinOpen = false;
     }
   }
 
@@ -171,7 +242,15 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: AppTypography.bodySmall),
-          Text(value, style: AppTypography.bodyLarge.copyWith(fontWeight: FontWeight.w600)),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: AppTypography.bodyLarge.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -179,31 +258,44 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<bool>(mockupModeProvider, (previous, next) {
-      if (!next && mounted) {
-        setState(() {
-          _customerNumberController.clear();
-          _billDetails = null;
-        });
+    ref.listen<bool>(mockupModeProvider, (_, demo) {
+      if (demo) {
+        _fillDemoNumber();
+      } else {
+        _customerNumberController.clear();
       }
+      _loadCatalog(demo);
     });
 
-    final isPdam = widget.service == 'pdam';
+    final isPdam = _isPdam;
+    final bill = _bill;
     final pageTitle = isPdam ? 'Tagihan PDAM Air' : 'BPJS Kesehatan';
 
     return Scaffold(
       backgroundColor: AppColors.bgLight,
-      appBar: AppBar(
-        title: Text(pageTitle),
-      ),
+      appBar: AppBar(title: Text(pageTitle)),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Provider Dropdown jika PDAM
-            if (isPdam) ...[
-              Text('Wilayah / Perumda PDAM', style: AppTypography.titleSmall),
+            if (_isLoadingCatalog)
+              const Center(child: CircularProgressIndicator())
+            else if (_products.isEmpty)
+              Row(
+                children: [
+                  const Expanded(child: Text('Produk tagihan belum tersedia.')),
+                  TextButton(
+                    onPressed: () => _loadCatalog(ref.read(mockupModeProvider)),
+                    child: const Text('Muat ulang'),
+                  ),
+                ],
+              ),
+            if (_products.isNotEmpty && (isPdam || _products.length > 1)) ...[
+              Text(
+                isPdam ? 'Wilayah / Perumda PDAM' : 'Produk BPJS',
+                style: AppTypography.titleSmall,
+              ),
               const SizedBox(height: 8),
               Container(
                 width: double.infinity,
@@ -214,21 +306,29 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
                   border: Border.all(color: AppColors.borderLight),
                 ),
                 child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: _selectedProvider,
+                  child: DropdownButton<ProductEntity>(
+                    value: _selectedProduct,
+                    hint: const Text('Pilih produk'),
                     isExpanded: true,
-                    icon: Icon(Icons.keyboard_arrow_down, color: AppColors.primaryNavy),
-                    items: _pdamProviders.map((item) {
-                      return DropdownMenuItem<String>(
+                    icon: Icon(
+                      Icons.keyboard_arrow_down,
+                      color: AppColors.primaryNavy,
+                    ),
+                    items: _products.map((item) {
+                      return DropdownMenuItem<ProductEntity>(
                         value: item,
-                        child: Text(item, style: AppTypography.bodyMedium),
+                        child: Text(
+                          item.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.bodyMedium,
+                        ),
                       );
                     }).toList(),
                     onChanged: (val) {
                       if (val != null) {
                         setState(() {
-                          _selectedProvider = val;
-                          _billDetails = null;
+                          _selectedProduct = val;
+                          _clearInquiry();
                         });
                       }
                     },
@@ -250,14 +350,23 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    isPdam ? 'Nomor Pelanggan / No. Sambungan' : 'Nomor Virtual Account / No. Peserta BPJS',
+                    isPdam
+                        ? 'Nomor Pelanggan / No. Sambungan'
+                        : 'Nomor Virtual Account / No. Peserta BPJS',
                     style: AppTypography.titleSmall,
                   ),
                   const SizedBox(height: 8),
                   CustomTextField(
                     controller: _customerNumberController,
-                    hint: isPdam ? 'Contoh: 0189028371' : 'Contoh: 8888801234567890',
+                    hint: isPdam
+                        ? 'Contoh: 0189028371'
+                        : 'Contoh: 8888801234567890',
                     keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(50),
+                    ],
+                    onChanged: (_) => setState(_clearInquiry),
                     prefix: Icon(
                       isPdam ? Icons.water_drop : Icons.health_and_safety,
                       color: isPdam ? Colors.blue : Colors.green,
@@ -270,12 +379,12 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
             const SizedBox(height: 20),
 
             // Tombol Cek Tagihan jika belum di-inquiry
-            if (_billDetails == null) ...[
+            if (bill == null) ...[
               CustomButton(
                 text: 'Cek Rincian Tagihan',
                 isLoading: _isInquiring,
                 backgroundColor: AppColors.primaryNavy,
-                onPressed: _checkBill,
+                onPressed: _selectedProduct == null ? null : _checkBill,
               ),
             ] else ...[
               // Lembar Rincian Tagihan
@@ -284,7 +393,9 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
                 decoration: BoxDecoration(
                   color: AppColors.surfaceWhite,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.accentEmeraldDark.withValues(alpha: 0.3)),
+                  border: Border.all(
+                    color: AppColors.accentEmeraldDark.withValues(alpha: 0.3),
+                  ),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(alpha: 0.03),
@@ -299,9 +410,17 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(_billDetails!['title'], style: AppTypography.titleMedium),
+                        Flexible(
+                          child: Text(
+                            pageTitle,
+                            style: AppTypography.titleMedium,
+                          ),
+                        ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
                           decoration: BoxDecoration(
                             color: AppColors.accentMint,
                             borderRadius: BorderRadius.circular(12),
@@ -317,34 +436,52 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
                       ],
                     ),
                     const Divider(height: 24),
-                    _buildRow('Penyedia Layanan', _billDetails!['provider']),
-                    _buildRow('Nomor Pelanggan', _billDetails!['customerNo']),
-                    _buildRow('Nama Pelanggan', _billDetails!['customerName']),
-                    _buildRow('Periode Tagihan', _billDetails!['periode']),
-                    if (isPdam)
-                      _buildRow('Pemakaian Air', _billDetails!['meter'])
-                    else
-                      _buildRow('Peserta Terdaftar', _billDetails!['jumlahJiwa']),
+                    _buildRow(
+                      'Penyedia Layanan',
+                      _selectedProduct?.name ?? '-',
+                    ),
+                    _buildRow('Nomor Pelanggan', bill.inquiry.customerNumber),
+                    _buildRow('Nama Pelanggan', bill.name),
+                    _buildRow('Periode Tagihan', bill.period),
                     const SizedBox(height: 12),
                     const Divider(height: 1, color: AppColors.borderLight),
                     const SizedBox(height: 16),
                     Text(
                       'Detail Pembayaran',
-                      style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+                      style: AppTypography.titleLarge.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     const SizedBox(height: 12),
-                    _buildRow('Harga', CurrencyFormatter.clean(_billDetails!['tagihan'])),
-                    _buildRow('Denda Keterlambatan', CurrencyFormatter.clean(_billDetails!['denda'])),
-                    _buildRow('Biaya Transaksi', CurrencyFormatter.clean(_billDetails!['admin'])),
+                    _buildRow(
+                      'Harga',
+                      CurrencyFormatter.formatCents(bill.inquiry.amountCents),
+                    ),
+                    _buildRow(
+                      'Biaya Transaksi',
+                      CurrencyFormatter.formatCents(bill.inquiry.adminFeeCents),
+                    ),
                     const SizedBox(height: 14),
-                    const DashedDivider(color: Color(0xFFCBD5E1), dashWidth: 5, dashSpace: 4),
+                    const DashedDivider(
+                      color: Color(0xFFCBD5E1),
+                      dashWidth: 5,
+                      dashSpace: 4,
+                    ),
                     const SizedBox(height: 14),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Total Pembayaran', style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w600)),
                         Text(
-                          CurrencyFormatter.clean(_billDetails!['total']),
+                          'Total Pembayaran',
+                          style: AppTypography.titleMedium.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          CurrencyFormatter.formatCents(
+                            bill.inquiry.amountCents +
+                                bill.inquiry.adminFeeCents,
+                          ),
                           style: AppTypography.titleLarge.copyWith(
                             fontSize: 22,
                             fontWeight: FontWeight.w800,
@@ -357,35 +494,7 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
                     CustomButton(
                       text: 'Bayar Tagihan Sekarang',
                       backgroundColor: AppColors.primaryNavy,
-                      onPressed: () async {
-                        final pin = await PinDialog.show(context);
-                        if (pin != null && pin.length == 6) {
-                          if (!context.mounted) return;
-
-                          final tempTx = TransactionEntity(
-                            id: 0,
-                            skuCode: _billDetails!['sku'],
-                            productName: _billDetails!['title'] ?? 'Tagihan ${widget.service.toUpperCase()}',
-                            customerNumber: _billDetails!['customerNo'],
-                            amountCents: 0,
-                            amountDisplay: CurrencyFormatter.clean(_billDetails!['total']),
-                            sellPriceCents: 0,
-                            sellPriceDisplay: CurrencyFormatter.clean(_billDetails!['total']),
-                            status: 'pending',
-                            providerRef: null,
-                            createdAt: DateTime.now(),
-                          );
-
-                          context.pushReplacement(
-                            '/receipt',
-                            extra: ReceiptArgs(
-                              transaction: tempTx,
-                              pinToExecute: pin,
-                              inquiryId: _billDetails!['id'] as int?,
-                            ),
-                          );
-                        }
-                      },
+                      onPressed: _payBill,
                     ),
                   ],
                 ),

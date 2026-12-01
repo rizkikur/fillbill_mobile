@@ -15,6 +15,13 @@ class SnapWebviewScreen extends StatefulWidget {
 class _SnapWebviewScreenState extends State<SnapWebviewScreen> {
   late final WebViewController _controller;
   bool _isLoading = true;
+  bool _closing = false;
+
+  void _close() {
+    if (!mounted || _closing) return;
+    _closing = true;
+    Navigator.of(context).pop();
+  }
 
   @override
   void initState() {
@@ -23,24 +30,26 @@ class _SnapWebviewScreenState extends State<SnapWebviewScreen> {
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
         NavigationDelegate(
-          onPageStarted: (url) {
+          onPageStarted: (_) {
+            if (!mounted) return;
             setState(() {
               _isLoading = true;
             });
           },
-          onPageFinished: (url) {
+          onPageFinished: (_) {
+            if (!mounted) return;
             setState(() {
               _isLoading = false;
             });
           },
           onNavigationRequest: (request) {
-            final url = request.url.toLowerCase();
-            // Deteksi redirect callback penyelesaian Snap Midtrans
-            if (url.contains('finish') || url.contains('status_code=200')) {
-              Navigator.of(context).pop(true);
-              return NavigationDecision.prevent;
-            } else if (url.contains('error') || url.contains('status_code=202')) {
-              Navigator.of(context).pop(false);
+            if (!mounted || !request.isMainFrame) return NavigationDecision.navigate;
+            final uri = Uri.tryParse(request.url);
+            if (uri == null) return NavigationDecision.prevent;
+            final path = uri.pathSegments.lastOrNull?.toLowerCase();
+            final code = uri.queryParameters['status_code'];
+            if (path == 'finish' || path == 'error' || code == '200' || code == '202') {
+              _close();
               return NavigationDecision.prevent;
             }
             return NavigationDecision.navigate;
@@ -58,7 +67,7 @@ class _SnapWebviewScreenState extends State<SnapWebviewScreen> {
         title: const Text('Pembayaran Deposit'),
         leading: IconButton(
           icon: const Icon(Icons.close),
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: _close,
         ),
       ),
       body: Stack(

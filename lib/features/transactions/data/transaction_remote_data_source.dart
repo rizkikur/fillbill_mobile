@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/api_response.dart';
+import '../../../core/errors/app_exception.dart';
 import '../../../core/network/dio_client.dart';
 import '../domain/transaction_entity.dart';
 
@@ -95,12 +96,28 @@ class TransactionRemoteDataSourceImpl implements TransactionRemoteDataSource {
       ApiEndpoints.transactions,
       data: data,
       options: Options(
+        validateStatus: (status) => status != null &&
+            ((status >= 200 && status < 300) || status == 409),
         headers: {
           'Idempotency-Key': idempotencyKey,
           'X-Pin-Token': pinToken,
         },
       ),
     );
+
+    if (res.statusCode == 409) {
+      final conflict = res.data as Map<String, dynamic>;
+      final originalResponse = conflict['data'];
+      if (conflict['error_code'] == 'IDEMPOTENCY_CONFLICT' &&
+          originalResponse is Map<String, dynamic> &&
+          originalResponse['data'] is Map<String, dynamic>) {
+        return ApiResponse.fromJson(
+          originalResponse,
+          (json) => TransactionEntity.fromJson(json as Map<String, dynamic>),
+        );
+      }
+      throw AppException.fromResponse(conflict, 409);
+    }
 
     return ApiResponse.fromJson(
       res.data,

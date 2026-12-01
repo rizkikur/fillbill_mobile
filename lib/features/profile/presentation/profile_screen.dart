@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/config/app_config.dart';
 import '../../../core/config/mockup_provider.dart';
 import '../../../core/config/brand_config.dart';
 import '../../../core/security/biometric_service.dart';
@@ -110,7 +111,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Tidak dapat membuka aplikasi WhatsApp.')),
+            const SnackBar(
+                content: Text('Tidak dapat membuka aplikasi WhatsApp.')),
           );
         }
       }
@@ -149,7 +151,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 color: AppColors.primaryNavy,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Icon(Icons.flash_on, color: AppColors.accentMint, size: 20),
+              child:
+                  Icon(Icons.flash_on, color: AppColors.accentMint, size: 20),
             ),
             const SizedBox(width: 10),
             Text('Tentang FillBill', style: AppTypography.titleMedium),
@@ -159,7 +162,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('FillBill Mobile v1.0.0 (Production Release)', style: AppTypography.labelLarge),
+            Text('FillBill Mobile v1.0.0 (Production Release)',
+                style: AppTypography.labelLarge),
             const SizedBox(height: 8),
             Text(
               'Aplikasi PPOB & Finansial dengan standar keamanan perbankan:\n'
@@ -173,7 +177,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             const SizedBox(height: 12),
             Text(
               'Hak Cipta © 2026 PT Xymetri Teknologi Indonesia. Seluruh hak cipta dilindungi.',
-              style: AppTypography.bodySmall.copyWith(color: AppColors.textTertiary, fontSize: 11),
+              style: AppTypography.bodySmall
+                  .copyWith(color: AppColors.textTertiary, fontSize: 11),
             ),
           ],
         ),
@@ -196,7 +201,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
         return StatefulBuilder(
           builder: (ctx, setDialogState) => Dialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
             backgroundColor: AppColors.surfaceWhite,
             elevation: 12,
             insetPadding: const EdgeInsets.symmetric(horizontal: 24),
@@ -256,7 +262,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           height: 48,
                           child: OutlinedButton(
                             style: OutlinedButton.styleFrom(
-                              side: const BorderSide(color: AppColors.borderLight, width: 1.5),
+                              side: const BorderSide(
+                                  color: AppColors.borderLight, width: 1.5),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(14),
                               ),
@@ -264,7 +271,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               foregroundColor: AppColors.textPrimary,
                               elevation: 0,
                             ),
-                            onPressed: isLoggingOut ? null : () => Navigator.of(dialogCtx).pop(),
+                            onPressed: isLoggingOut
+                                ? null
+                                : () => Navigator.of(dialogCtx).pop(),
                             child: Text(
                               'Batal',
                               style: AppTypography.titleSmall.copyWith(
@@ -296,12 +305,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                     setDialogState(() => isLoggingOut = true);
                                     try {
                                       // 1. Clear session di server & secure storage
-                                      await ref.read(authNotifierProvider.notifier).logout();
+                                      await ref
+                                          .read(authNotifierProvider.notifier)
+                                          .logout();
 
                                       // 2. Invalidate seluruh cached riverpod state
                                       ref.invalidate(walletNotifierProvider);
-                                      ref.invalidate(transactionHistoryProvider);
-                                      ref.invalidate(transactionExecutionProvider);
+                                      ref.invalidate(
+                                          transactionHistoryProvider);
+                                      ref.invalidate(
+                                          transactionExecutionProvider);
                                     } catch (_) {}
 
                                     if (dialogCtx.mounted) {
@@ -311,18 +324,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                     if (context.mounted) {
                                       // 3. Navigasi bersih kembali ke layar login
                                       context.go('/auth/phone');
-                                      ScaffoldMessenger.of(context).showSnackBar(
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
                                         SnackBar(
-                                          backgroundColor: AppColors.primaryNavy,
+                                          backgroundColor:
+                                              AppColors.primaryNavy,
                                           behavior: SnackBarBehavior.floating,
                                           shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(12),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
                                           ),
                                           content: const Row(
                                             children: [
-                                              Icon(Icons.check_circle_outline, color: Colors.white, size: 20),
+                                              Icon(Icons.check_circle_outline,
+                                                  color: Colors.white,
+                                                  size: 20),
                                               SizedBox(width: 10),
-                                              Text('Sesi berhasil diakhiri. Silakan login kembali.'),
+                                              Text(
+                                                  'Sesi berhasil diakhiri. Silakan login kembali.'),
                                             ],
                                           ),
                                         ),
@@ -335,17 +354,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                     height: 20,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
-                                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                          Colors.white),
                                     ),
                                   )
                                 : Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      const Icon(Icons.logout, size: 18, color: Colors.white),
+                                      const Icon(Icons.logout,
+                                          size: 18, color: Colors.white),
                                       const SizedBox(width: 6),
                                       Text(
                                         'Ya, Keluar',
-                                        style: AppTypography.titleSmall.copyWith(
+                                        style:
+                                            AppTypography.titleSmall.copyWith(
                                           fontWeight: FontWeight.w700,
                                           color: Colors.white,
                                         ),
@@ -432,18 +454,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       children: [
                         Text(
                           userName,
-                          style: AppTypography.titleLarge.copyWith(fontSize: 18),
+                          style:
+                              AppTypography.titleLarge.copyWith(fontSize: 18),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           userPhone,
-                          style: AppTypography.bodyMedium.copyWith(color: AppColors.textSecondary),
+                          style: AppTypography.bodyMedium
+                              .copyWith(color: AppColors.textSecondary),
                         ),
                         const SizedBox(height: 8),
                         Row(
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
                                 color: isAgent
                                     ? AppColors.warning.withValues(alpha: 0.15)
@@ -451,7 +476,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
-                                isAgent ? '★ Mitra Agen' : '● Pelanggan Reguler',
+                                isAgent
+                                    ? '★ Mitra Agen'
+                                    : '● Pelanggan Reguler',
                                 style: AppTypography.labelSmall.copyWith(
                                   color: isAgent
                                       ? AppColors.warning
@@ -462,15 +489,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             ),
                             const SizedBox(width: 6),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 3),
                               decoration: BoxDecoration(
-                                color: AppColors.accentEmeraldDark.withValues(alpha: 0.1),
+                                color: AppColors.accentEmeraldDark
+                                    .withValues(alpha: 0.1),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.verified, size: 12, color: AppColors.accentEmeraldDark),
+                                  Icon(Icons.verified,
+                                      size: 12,
+                                      color: AppColors.accentEmeraldDark),
                                   const SizedBox(width: 3),
                                   Text(
                                     'Terverifikasi',
@@ -522,18 +553,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ),
                   const Divider(height: 1, indent: 56, endIndent: 16),
                   SwitchListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                     secondary: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
                         color: AppColors.accentMint,
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Icon(Icons.fingerprint, color: AppColors.accentEmeraldDark, size: 22),
+                      child: Icon(Icons.fingerprint,
+                          color: AppColors.accentEmeraldDark, size: 22),
                     ),
                     title: Text(
                       'Biometrik & Sidik Jari',
-                      style: AppTypography.bodyLarge.copyWith(fontWeight: FontWeight.w600),
+                      style: AppTypography.bodyLarge
+                          .copyWith(fontWeight: FontWeight.w600),
                     ),
                     subtitle: Text(
                       _isBiometricSupported
@@ -573,43 +607,48 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ),
               child: Column(
                 children: [
-                  Builder(
-                    builder: (context) {
-                      final isMockup = ref.watch(mockupModeProvider);
-                      return _buildListTile(
-                        icon: Icons.science_outlined,
-                        iconColor: Colors.deepPurple,
-                        title: 'Mode Auto Mockup (Demo)',
-                        subtitle: isMockup
-                            ? 'Aktif: Form otomatis terisi contoh simulasi'
-                            : 'Nonaktif: Mode live produksi (input manual kosong)',
-                        trailing: Switch(
-                          value: isMockup,
-                          activeTrackColor: AppColors.accentEmeraldDark,
-                          onChanged: (val) async {
-                            await ref.read(mockupModeProvider.notifier).setEnabled(val);
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    val
-                                        ? 'Mode Auto Mockup DIAKTIFKAN. Seluruh menu akan otomatis terisi contoh.'
-                                        : 'Mode Live Produksi DIAKTIFKAN. Seluruh input kosong & murni live.',
+                  if (AppConfig.isMockupAllowed)
+                    Builder(
+                      builder: (context) {
+                        final isMockup = ref.watch(mockupModeProvider);
+                        return _buildListTile(
+                          icon: Icons.science_outlined,
+                          iconColor: Colors.deepPurple,
+                          title: 'Mode Mockup untuk Semua Menu',
+                          subtitle: isMockup
+                              ? 'Aktif · Semua transaksi memakai simulasi lokal'
+                              : 'Nonaktif · Semua permintaan dikirim ke backend',
+                          trailing: Switch(
+                            value: isMockup,
+                            activeTrackColor: AppColors.accentEmeraldDark,
+                            onChanged: (val) async {
+                              await ref
+                                  .read(mockupModeProvider.notifier)
+                                  .setEnabled(val);
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      val
+                                          ? 'Mode mockup aktif untuk semua menu. Permintaan tidak dikirim ke backend.'
+                                          : 'Mode live aktif. Semua permintaan dikirim ke backend.',
+                                    ),
                                   ),
-                                ),
-                              );
-                            }
-                          },
-                        ),
-                      );
-                    },
-                  ),
-                  const Divider(height: 1, indent: 56, endIndent: 16),
+                                );
+                              }
+                            },
+                          ),
+                        );
+                      },
+                    ),
+                  if (AppConfig.isMockupAllowed)
+                    const Divider(height: 1, indent: 56, endIndent: 16),
                   _buildListTile(
                     icon: Icons.palette_outlined,
                     iconColor: AppColors.warning,
                     title: 'Tema Warna & Font Brand',
-                    subtitle: 'Kustomisasi warna primer, aksen & jenis font aplikasi',
+                    subtitle:
+                        'Kustomisasi warna primer, aksen & jenis font aplikasi',
                     onTap: _showThemeCustomizerBottomSheet,
                   ),
                   const Divider(height: 1, indent: 56, endIndent: 16),
@@ -659,12 +698,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 children: [
                   Text(
                     'FillBill Indonesia • v1.0.0+1',
-                    style: AppTypography.bodySmall.copyWith(color: AppColors.textTertiary),
+                    style: AppTypography.bodySmall
+                        .copyWith(color: AppColors.textTertiary),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     'Financial-grade PPOB Engine',
-                    style: AppTypography.labelSmall.copyWith(color: AppColors.textTertiary, fontSize: 10),
+                    style: AppTypography.labelSmall
+                        .copyWith(color: AppColors.textTertiary, fontSize: 10),
                   ),
                 ],
               ),
@@ -691,7 +732,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       leading: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: isDestructive ? AppColors.errorBg : iconColor.withValues(alpha: 0.1),
+          color: isDestructive
+              ? AppColors.errorBg
+              : iconColor.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Icon(icon, color: iconColor, size: 22),
@@ -706,13 +749,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       subtitle: Text(
         subtitle,
         style: AppTypography.bodySmall.copyWith(
-          color: isDestructive ? AppColors.error.withValues(alpha: 0.8) : AppColors.textSecondary,
+          color: isDestructive
+              ? AppColors.error.withValues(alpha: 0.8)
+              : AppColors.textSecondary,
         ),
       ),
       trailing: trailing ??
           (isDestructive
               ? null
-              : const Icon(Icons.chevron_right, color: AppColors.textTertiary, size: 20)),
+              : const Icon(Icons.chevron_right,
+                  color: AppColors.textTertiary, size: 20)),
     );
   }
 }
@@ -722,7 +768,8 @@ class _ChangePinBottomSheet extends ConsumerStatefulWidget {
   const _ChangePinBottomSheet();
 
   @override
-  ConsumerState<_ChangePinBottomSheet> createState() => _ChangePinBottomSheetState();
+  ConsumerState<_ChangePinBottomSheet> createState() =>
+      _ChangePinBottomSheetState();
 }
 
 class _ChangePinBottomSheetState extends ConsumerState<_ChangePinBottomSheet> {
@@ -780,17 +827,28 @@ class _ChangePinBottomSheetState extends ConsumerState<_ChangePinBottomSheet> {
       return;
     }
 
-    // Panggil auth notifier / storage untuk simpan PIN baru
-    final storage = ref.read(secureStorageProvider);
-    await storage.saveEncryptedPin(_newPin);
-    await ref.read(authNotifierProvider.notifier).setupPin(_newPin);
+    final isMockup = ref.read(mockupModeProvider);
+    final notifier = ref.read(authNotifierProvider.notifier);
+    await notifier.setupPin(_newPin);
+    if (!mounted || notifier != ref.read(authNotifierProvider.notifier)) return;
+
+    final authState = ref.read(authNotifierProvider);
+    if (authState.status != AuthStatus.authenticated) {
+      setState(() =>
+          _errorMessage = authState.errorMessage ?? 'Gagal menyimpan PIN.');
+      return;
+    }
+    if (!isMockup) {
+      await ref.read(secureStorageProvider).saveEncryptedPin(_newPin);
+    }
 
     if (mounted) {
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppColors.accentEmeraldDark,
-          content: const Text('PIN Transaksi berhasil diubah dan disimpan aman!'),
+          content:
+              const Text('PIN Transaksi berhasil diubah dan disimpan aman!'),
         ),
       );
     }
@@ -798,7 +856,8 @@ class _ChangePinBottomSheetState extends ConsumerState<_ChangePinBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final title = _step == 1 ? 'Buat PIN Transaksi Baru' : 'Konfirmasi PIN Baru';
+    final title =
+        _step == 1 ? 'Buat PIN Transaksi Baru' : 'Konfirmasi PIN Baru';
     final subtitle = _step == 1
         ? 'Ketik 6 digit angka PIN baru untuk keamanan akun FillBill Anda'
         : 'Masukkan kembali 6 digit angka yang baru saja Anda buat';
@@ -832,7 +891,8 @@ class _ChangePinBottomSheetState extends ConsumerState<_ChangePinBottomSheet> {
           const SizedBox(height: 16),
           Text(title, style: AppTypography.titleLarge),
           const SizedBox(height: 6),
-          Text(subtitle, textAlign: TextAlign.center, style: AppTypography.bodySmall),
+          Text(subtitle,
+              textAlign: TextAlign.center, style: AppTypography.bodySmall),
           const SizedBox(height: 20),
 
           if (_errorMessage != null) ...[
@@ -921,7 +981,8 @@ class _ThemeCustomizerSheetState extends State<_ThemeCustomizerSheet> {
             const SizedBox(height: 20),
 
             // Pilihan Palet Warna
-            Text('PALET WARNA', style: AppTypography.labelSmall.copyWith(letterSpacing: 1.1)),
+            Text('PALET WARNA',
+                style: AppTypography.labelSmall.copyWith(letterSpacing: 1.1)),
             const SizedBox(height: 10),
             Column(
               children: BrandColorPalette.values.map((palette) {
@@ -931,10 +992,13 @@ class _ThemeCustomizerSheetState extends State<_ThemeCustomizerSheet> {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: isSelected ? palette.accent : AppColors.borderLight,
+                      color:
+                          isSelected ? palette.accent : AppColors.borderLight,
                       width: isSelected ? 2 : 1,
                     ),
-                    color: isSelected ? palette.accent.withValues(alpha: 0.05) : Colors.transparent,
+                    color: isSelected
+                        ? palette.accent.withValues(alpha: 0.05)
+                        : Colors.transparent,
                   ),
                   child: ListTile(
                     onTap: () {
@@ -968,7 +1032,8 @@ class _ThemeCustomizerSheetState extends State<_ThemeCustomizerSheet> {
                     title: Text(
                       palette.name,
                       style: AppTypography.bodyMedium.copyWith(
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                        fontWeight:
+                            isSelected ? FontWeight.bold : FontWeight.w500,
                       ),
                     ),
                     trailing: isSelected
@@ -982,7 +1047,8 @@ class _ThemeCustomizerSheetState extends State<_ThemeCustomizerSheet> {
             const SizedBox(height: 16),
 
             // Pilihan Font
-            Text('JENIS FONT (GOOGLE FONTS)', style: AppTypography.labelSmall.copyWith(letterSpacing: 1.1)),
+            Text('JENIS FONT (GOOGLE FONTS)',
+                style: AppTypography.labelSmall.copyWith(letterSpacing: 1.1)),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
@@ -995,8 +1061,11 @@ class _ThemeCustomizerSheetState extends State<_ThemeCustomizerSheet> {
                   selectedColor: AppColors.accentMint,
                   labelStyle: TextStyle(
                     fontFamily: font,
-                    color: isSelected ? AppColors.accentEmeraldDark : AppColors.textPrimary,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                    color: isSelected
+                        ? AppColors.accentEmeraldDark
+                        : AppColors.textPrimary,
+                    fontWeight:
+                        isSelected ? FontWeight.bold : FontWeight.normal,
                   ),
                   onSelected: (selected) {
                     if (selected) {

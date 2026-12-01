@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/config/app_config.dart';
 import '../../../core/config/mockup_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -57,6 +58,8 @@ class _PrepaidTransactionScreenState extends ConsumerState<PrepaidTransactionScr
 
   void _showConfirmationSheet(ProductEntity product, String phone) {
     final cleanPrice = CurrencyFormatter.clean(product.sellPriceDisplay);
+    final modeRevision = AppConfig.mockupRevision;
+    var confirmed = false;
 
     CustomBottomSheet.show(
       context: context,
@@ -102,10 +105,13 @@ class _PrepaidTransactionScreenState extends ConsumerState<PrepaidTransactionScr
             text: 'Bayar Sekarang',
             backgroundColor: AppColors.primaryNavy,
             onPressed: () async {
+              if (confirmed) return;
+              confirmed = true;
               Navigator.of(context).pop();
+              if (modeRevision != AppConfig.mockupRevision) return;
               final pin = await PinDialog.show(context);
               if (pin != null && pin.length == 6) {
-                if (!context.mounted) return;
+                if (!context.mounted || modeRevision != AppConfig.mockupRevision) return;
                 
                 final tempTx = TransactionEntity(
                   id: 0,
@@ -152,12 +158,13 @@ class _PrepaidTransactionScreenState extends ConsumerState<PrepaidTransactionScr
   @override
   Widget build(BuildContext context) {
     ref.listen<bool>(mockupModeProvider, (previous, next) {
-      if (!next && mounted) {
-        setState(() {
-          _phoneController.clear();
-        });
-        ref.read(prepaidNotifierProvider.notifier).reset();
-      }
+      if (!mounted) return;
+      final notifier = ref.read(prepaidNotifierProvider.notifier);
+      final category = ref.read(prepaidNotifierProvider).activeTab;
+      notifier.reset();
+      notifier.setActiveTab(category);
+      _phoneController.text = next ? '081234567890' : '';
+      notifier.setPhoneNumber(_phoneController.text);
     });
 
     final state = ref.watch(prepaidNotifierProvider);

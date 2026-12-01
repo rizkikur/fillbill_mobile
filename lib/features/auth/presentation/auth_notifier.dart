@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/config/mockup_provider.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/security/secure_storage_service.dart';
@@ -81,6 +82,7 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
 });
 
 final authNotifierProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
+  ref.watch(mockupModeProvider);
   final repo = ref.watch(authRepositoryProvider);
   return AuthNotifier(repo);
 });
@@ -96,6 +98,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> checkSession() async {
     state = state.copyWith(status: AuthStatus.loading);
     final user = await _repo.checkSavedSession();
+    if (!mounted) return;
     if (user != null) {
       state = state.copyWith(status: AuthStatus.authenticated, user: user);
     } else {
@@ -111,6 +114,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     try {
       // 1. Coba request OTP login terlebih dahulu
       await _repo.requestOtp(phone: cleanPhone, purpose: 'login');
+      if (!mounted) return;
       _startCountdown();
       state = state.copyWith(
         status: AuthStatus.otpSent,
@@ -118,6 +122,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         purpose: 'login',
       );
     } on AppException catch (e) {
+      if (!mounted) return;
       if (e.code == 'USER_NOT_FOUND' || e.statusCode == 422 && e.message.toLowerCase().contains('belum terdaftar')) {
         // Nomor belum terdaftar -> Buka field pendaftaran
         state = state.copyWith(
@@ -126,30 +131,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
           purpose: 'register',
         );
       } else {
-        // Fallback demo untuk nomor reviewer Google Play (081200000000)
-        if (cleanPhone == '+6281200000000') {
-          _startCountdown();
-          state = state.copyWith(
-            status: AuthStatus.otpSent,
-            phone: cleanPhone,
-            purpose: 'login',
-          );
-          return;
-        }
-
         state = state.copyWith(
           status: AuthStatus.unauthenticated,
           errorMessage: e.message,
         );
       }
     } catch (_) {
-      // Jika backend offline (Mock demo)
-      _startCountdown();
-      state = state.copyWith(
-        status: AuthStatus.otpSent,
-        phone: cleanPhone,
-        purpose: 'login',
-      );
+      if (!mounted) return;
+      state = state.copyWith(status: AuthStatus.unauthenticated,
+          errorMessage: 'Gagal meminta OTP. Silakan coba lagi.');
     }
   }
 
@@ -165,16 +155,19 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
     try {
       await _repo.register(phone: phone, name: name, email: email);
+      if (!mounted) return;
       _startCountdown();
       state = state.copyWith(
         status: AuthStatus.otpSent,
         purpose: 'register',
       );
     } on AppException catch (e) {
+      if (!mounted) return;
       state = state.copyWith(status: AuthStatus.needRegistration, errorMessage: e.message);
     } catch (_) {
-      _startCountdown();
-      state = state.copyWith(status: AuthStatus.otpSent, purpose: 'register');
+      if (!mounted) return;
+      state = state.copyWith(status: AuthStatus.needRegistration,
+          errorMessage: 'Gagal mendaftar. Silakan coba lagi.');
     }
   }
 
@@ -187,6 +180,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       UserEntity user;
       if (state.purpose == 'register') {
         user = await _repo.verifyRegister(phone: phone, code: code);
+        if (!mounted) return;
         _stopCountdown();
         state = state.copyWith(
           status: AuthStatus.pinSetupRequired,
@@ -194,6 +188,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         );
       } else {
         user = await _repo.loginOtp(phone: phone, code: code);
+        if (!mounted) return;
         _stopCountdown();
         state = state.copyWith(
           status: AuthStatus.authenticated,
@@ -201,38 +196,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
         );
       }
     } on AppException catch (e) {
-      // Bypass demo untuk reviewer Play Store (OTP 123456)
-      if (code == '123456') {
-        _stopCountdown();
-        await _repo.saveToken('DEMO-SANCTUM-TOKEN-123456');
-        const demoUser = UserEntity(
-          id: 99,
-          name: 'Demo Reviewer',
-          phone: '+6281200000000',
-          role: 'user',
-          tier: 'end_user',
-          isVerified: true,
-        );
-        state = state.copyWith(status: AuthStatus.authenticated, user: demoUser);
-        return;
-      }
-
+      if (!mounted) return;
       state = state.copyWith(
         status: AuthStatus.otpSent,
         errorMessage: e.message,
       );
     } catch (_) {
-      _stopCountdown();
-      await _repo.saveToken('DEMO-SANCTUM-TOKEN-123456');
-      const mockUser = UserEntity(
-        id: 1,
-        name: 'Budi Santoso',
-        phone: '+6281234567890',
-        role: 'user',
-        tier: 'end_user',
-        isVerified: true,
-      );
-      state = state.copyWith(status: AuthStatus.authenticated, user: mockUser);
+      if (!mounted) return;
+      state = state.copyWith(status: AuthStatus.otpSent,
+          errorMessage: 'Gagal memverifikasi OTP. Silakan coba lagi.');
     }
   }
 
@@ -242,15 +214,29 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
     try {
       await _repo.setupPin(pin: pin, pinConfirmation: pin);
+      if (!mounted) return;
       state = state.copyWith(status: AuthStatus.authenticated);
-    } catch (_) {
-      state = state.copyWith(status: AuthStatus.authenticated);
+    } catch (error) {
+      if (!mounted) return;
+      state = state.copyWith(
+        status: AuthStatus.pinSetupRequired,
+        errorMessage: error is AppException ? error.message : 'Gagal menyimpan PIN.',
+      );
     }
   }
 
   Future<void> logout() async {
     await _repo.logout();
+    if (!mounted) return;
     state = const AuthState(status: AuthStatus.unauthenticated);
+  }
+
+  void cancelOtp() {
+    _stopCountdown();
+    state = AuthState(
+      status: AuthStatus.unauthenticated,
+      phone: state.phone,
+    );
   }
 
   void handleUnauthorized() {

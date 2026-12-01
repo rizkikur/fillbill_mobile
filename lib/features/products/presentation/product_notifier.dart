@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/config/mockup_provider.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/utils/operator_detector.dart';
 import '../../auth/presentation/auth_notifier.dart';
@@ -42,6 +45,7 @@ class HomeState {
 }
 
 final homeNotifierProvider = StateNotifierProvider<HomeNotifier, HomeState>((ref) {
+  ref.watch(mockupModeProvider);
   final repo = ref.watch(productRepositoryProvider);
   return HomeNotifier(repo);
 });
@@ -59,8 +63,10 @@ class HomeNotifier extends StateNotifier<HomeState> {
     }
     try {
       final data = await _repo.getHomeDashboard();
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, data: data);
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
     }
   }
@@ -100,6 +106,7 @@ class PrepaidState {
     String? activeTab,
     List<ProductEntity>? products,
     ProductEntity? selectedProduct,
+    bool clearSelection = false,
     bool? isLoading,
   }) {
     return PrepaidState(
@@ -107,7 +114,7 @@ class PrepaidState {
       operatorInfo: operatorInfo ?? this.operatorInfo,
       activeTab: activeTab ?? this.activeTab,
       products: products ?? this.products,
-      selectedProduct: selectedProduct ?? this.selectedProduct,
+      selectedProduct: clearSelection ? null : selectedProduct ?? this.selectedProduct,
       isLoading: isLoading ?? this.isLoading,
     );
   }
@@ -123,28 +130,21 @@ class PrepaidNotifier extends StateNotifier<PrepaidState> {
 
   PrepaidNotifier(this._repo) : super(const PrepaidState());
 
+  Timer? _catalogDebounce;
+  int _catalogRevision = 0;
+
   void setPhoneNumber(String phone) {
-    // 1. Deteksi operator seluler lokal secara instan (0ms)
-    final detectedOperator = OperatorDetector.detect(phone);
-
-    state = state.copyWith(
+    if (phone == state.phone) return;
+    _scheduleCatalog(
       phone: phone,
-      operatorInfo: detectedOperator,
+      operatorInfo: OperatorDetector.detect(phone),
+      category: state.activeTab,
     );
-
-    // 2. Jika nomor sudah 4 digit atau lebih, muat katalog produk operator tersebut
-    if (phone.length >= 4 && detectedOperator.type != CellularOperatorType.unknown) {
-      _loadProducts(phone, detectedOperator.name, category: state.activeTab);
-    } else if (phone.length < 4) {
-      state = state.copyWith(products: [], selectedProduct: null);
-    }
   }
 
   void setActiveTab(String tab) {
-    state = state.copyWith(activeTab: tab);
-    if (state.phone.length >= 4 && state.operatorInfo.type != CellularOperatorType.unknown) {
-      _loadProducts(state.phone, state.operatorInfo.name, category: tab);
-    }
+    if (tab == state.activeTab) return;
+    _scheduleCatalog(phone: state.phone, operatorInfo: state.operatorInfo, category: tab);
   }
 
   void selectProduct(ProductEntity product) {
@@ -152,14 +152,46 @@ class PrepaidNotifier extends StateNotifier<PrepaidState> {
   }
 
   void reset() {
+    _catalogDebounce?.cancel();
+    _catalogRevision++;
     state = const PrepaidState();
   }
 
-  Future<void> _loadProducts(String phone, String operatorName, {String? category}) async {
-    state = state.copyWith(isLoading: true);
-    final cat = category ?? state.activeTab;
-    final products = await _repo.getProductsByOperatorPrefix(phone, operatorName, category: cat);
-    state = state.copyWith(isLoading: false, products: products);
+  void _scheduleCatalog({
+    required String phone,
+    required CellularOperatorInfo operatorInfo,
+    required String category,
+  }) {
+    _catalogDebounce?.cancel();
+    final revision = ++_catalogRevision;
+    final canLoad = phone.length >= 4 && operatorInfo.type != CellularOperatorType.unknown;
+    state = state.copyWith(
+      phone: phone,
+      operatorInfo: operatorInfo,
+      activeTab: category,
+      products: const [],
+      clearSelection: true,
+      isLoading: canLoad,
+    );
+    if (!canLoad) return;
+
+    _catalogDebounce = Timer(const Duration(milliseconds: 250), () async {
+      final modeRevision = AppConfig.mockupRevision;
+      final products = await _repo.getProductsByOperatorPrefix(
+        phone,
+        operatorInfo.name,
+        category: category,
+      );
+      if (!mounted || revision != _catalogRevision || modeRevision != AppConfig.mockupRevision) {
+        return;
+      }
+      state = state.copyWith(isLoading: false, products: products);
+    });
+  }
+
+  @override
+  void dispose() {
+    _catalogDebounce?.cancel();
+    super.dispose();
   }
 }
-

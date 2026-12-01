@@ -165,12 +165,17 @@ class WalletRepository {
     return const [];
   }
 
+  String generateTopupKey() => _uuid.v4();
+
+  Future<TopupResultEntity> getTopupStatus(int id) => _remoteSource.getTopupStatus(id);
+
   Future<TopupResultEntity> requestTopup({
     required int amountCents,
     String method = 'payment_gateway',
     String paymentGateway = 'midtrans',
     String? channelCode,
     String? channelName,
+    String? idempotencyKey,
   }) async {
     // Jika mockup mode aktif, langsung catat ke MockWalletStore dan kembalikan result
     if (AppConfig.isMockupEnabled) {
@@ -194,12 +199,11 @@ class WalletRepository {
       );
     }
 
-    final idempotencyKey = _uuid.v4();
     final res = await _remoteSource.requestTopup(
       amountCents: amountCents,
       method: method,
       paymentGateway: paymentGateway,
-      idempotencyKey: idempotencyKey,
+      idempotencyKey: idempotencyKey ?? generateTopupKey(),
     );
     return res.data!;
   }

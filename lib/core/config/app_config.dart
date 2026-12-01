@@ -9,7 +9,6 @@ class AppConfig {
   final int connectTimeoutMs;
   final int receiveTimeoutMs;
   final bool enableLogging;
-  final bool enableMockFallback;
   bool enableAutoMockup;
 
   AppConfig({
@@ -18,25 +17,41 @@ class AppConfig {
     this.connectTimeoutMs = 15000,
     this.receiveTimeoutMs = 15000,
     this.enableLogging = true,
-    this.enableMockFallback = false,
     this.enableAutoMockup = false,
   });
 
   static late AppConfig _instance;
   static AppConfig get instance => _instance;
 
-  /// Global flag: jika true, seluruh menu mengaktifkan contoh auto mockup (demo).
-  /// Jika false (default), aplikasi berjalan murni live/prod (input kosong & API riil).
-  static bool get isMockupEnabled => _instance.enableAutoMockup;
+  /// Global Debug-only flag for local mock fixtures. Profile/Release always use the backend.
+  static bool get isMockupEnabled =>
+      isMockupAllowed && _instance.enableAutoMockup;
+
+  /// Mock data must never be available in profile or release builds.
+  static bool get isMockupAllowed => kDebugMode;
+
+  static int _mockupRevision = 0;
+  static int get mockupRevision => _mockupRevision;
 
   static void setMockupEnabled(bool value) {
+    value = isMockupAllowed && value;
+    if (isMockupEnabled == value) return;
+    _mockupRevision++;
     _instance.enableAutoMockup = value;
   }
 
-  static Future<void> loadSavedMockupPreference(SecureStorageService storage) async {
+  static Future<void> loadSavedMockupPreference(
+    SecureStorageService storage,
+  ) async {
+    if (!isMockupAllowed) {
+      await storage.setMockupEnabled(false);
+      setMockupEnabled(false);
+      return;
+    }
+
     final saved = await storage.isMockupEnabled();
     if (saved != null) {
-      _instance.enableAutoMockup = saved;
+      setMockupEnabled(saved);
     }
   }
 
@@ -45,6 +60,11 @@ class AppConfig {
   }
 
   static AppConfig dev() {
+    if (!kDebugMode) {
+      throw StateError(
+          'Development configuration is available in Debug builds only.');
+    }
+
     // Pada Android Emulator, 10.0.2.2 adalah loopback ke host development machine.
     // Pada Web browser, gunakan localhost:8000 agar origin konsisten dengan http://localhost:<port>.
     // Pada Windows Desktop, 127.0.0.1:8000.
@@ -59,23 +79,35 @@ class AppConfig {
 
     return AppConfig(
       environment: AppEnvironment.dev,
-      apiBaseUrl: const String.fromEnvironment('API_BASE_URL', defaultValue: '') != ''
-          ? const String.fromEnvironment('API_BASE_URL')
-          : defaultHost,
+      apiBaseUrl:
+          const String.fromEnvironment('API_BASE_URL', defaultValue: '') != ''
+              ? const String.fromEnvironment('API_BASE_URL')
+              : defaultHost,
       connectTimeoutMs: 15000,
       receiveTimeoutMs: 15000,
       enableLogging: true,
-      enableMockFallback: false,
-      enableAutoMockup: const bool.fromEnvironment('ENABLE_MOCKUP', defaultValue: false),
+      enableAutoMockup:
+          const bool.fromEnvironment('ENABLE_MOCKUP', defaultValue: false),
     );
   }
 
   static AppConfig prod() {
+    const apiBaseUrl = String.fromEnvironment('API_BASE_URL');
+    final uri = Uri.tryParse(apiBaseUrl);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.path.replaceFirst(RegExp(r'/$'), '') != '/api/v1') {
+      throw StateError(
+        'Production requires an HTTPS API_BASE_URL ending in /api/v1, '
+        'for example https://api.example.id/api/v1.',
+      );
+    }
+
     return AppConfig(
       environment: AppEnvironment.prod,
-      apiBaseUrl: 'https://api.fillbill.com/api/v1',
+      apiBaseUrl: apiBaseUrl,
       enableLogging: false,
-      enableMockFallback: false,
       enableAutoMockup: false,
     );
   }

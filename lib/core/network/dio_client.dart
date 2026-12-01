@@ -28,16 +28,16 @@ class DioClient {
     );
 
     _dio.interceptors.addAll([
+      MockInterceptor(),
       AuthInterceptor(storageService, onUnauthorized: onUnauthorized),
       IdempotencyInterceptor(),
-      MockInterceptor(),
       if (config.enableLogging)
         PrettyDioLogger(
           requestHeader: false,
-          requestBody: true,
-          responseBody: true,
+          requestBody: false,
+          responseBody: false,
           responseHeader: false,
-          error: true,
+          error: false,
           compact: true,
         ),
     ]);

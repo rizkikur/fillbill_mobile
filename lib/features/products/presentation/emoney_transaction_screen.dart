@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/config/mockup_provider.dart';
+import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/currency_formatter.dart';
@@ -13,6 +14,7 @@ import '../../../core/widgets/dashed_divider.dart';
 import '../../transactions/domain/transaction_entity.dart';
 import '../../transactions/presentation/pin_dialog.dart';
 import '../../transactions/presentation/receipt_screen.dart';
+import '../domain/product_entity.dart';
 import 'product_notifier.dart';
 
 class EmoneyTransactionScreen extends ConsumerStatefulWidget {
@@ -93,14 +95,9 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
   String _verifiedCustomerName = '';
   bool _isInquiring = false;
 
-  List<Map<String, dynamic>> _denoms = [
-    {'sku': 'DNAP20', 'amount': 20000, 'label': 'Rp 20.000', 'priceDisplay': 'Rp 20.000', 'adminFee': 1000},
-    {'sku': 'DNAP50', 'amount': 50000, 'label': 'Rp 50.000', 'priceDisplay': 'Rp 50.000', 'adminFee': 1000},
-    {'sku': 'DNAP100', 'amount': 100000, 'label': 'Rp 100.000', 'priceDisplay': 'Rp 100.000', 'adminFee': 1000},
-    {'sku': 'DNAP200', 'amount': 200000, 'label': 'Rp 200.000', 'priceDisplay': 'Rp 200.000', 'adminFee': 1000},
-    {'sku': 'DNAP300', 'amount': 300000, 'label': 'Rp 300.000', 'priceDisplay': 'Rp 300.000', 'adminFee': 1000},
-    {'sku': 'DNAP500', 'amount': 500000, 'label': 'Rp 500.000', 'priceDisplay': 'Rp 500.000', 'adminFee': 1000},
-  ];
+  List<Map<String, dynamic>> _denoms = [];
+  ProductEntity? _openProduct;
+  int _checkoutRevision = 0;
 
   Map<String, dynamic>? _selectedDenom;
   int _activeRequestId = 0;
@@ -126,28 +123,30 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
     return int.tryParse(rawDigits) ?? 0;
   }
 
-  int get _adminFee {
-    if (_parsedNominal <= 0) return 0;
-    if (_selectedDenom != null && _selectedDenom!['adminFee'] != null) {
-      return _selectedDenom!['adminFee'] as int;
-    }
-    if (_denoms.isNotEmpty && _denoms.first['adminFee'] != null) {
-      return _denoms.first['adminFee'] as int;
-    }
-    return 1000;
-  }
-
-  int get _totalPayment => _parsedNominal + _adminFee;
+  ProductEntity? get _checkoutProduct =>
+      (_selectedDenom?['product'] as ProductEntity?) ?? _openProduct;
 
   bool get _isNominalValid {
-    final nominal = _parsedNominal;
-    return nominal >= 10000 && nominal <= 10000000;
+    final product = _checkoutProduct;
+    final amount = _parsedNominal * 100;
+    if (product == null || amount <= 0) return false;
+    if (!product.isOpenAmount) return amount == product.baseAmountCents;
+    final min = product.minAmountCents;
+    final max = product.maxAmountCents;
+    return min != null && max != null && amount >= min && amount <= max;
+  }
+
+  void _invalidateCheckout() {
+    _checkoutRevision++;
+    _verifiedCustomerName = '';
+    _isInquiring = false;
   }
 
   void _onNominalChanged(String text) {
     final rawDigits = text.replaceAll(RegExp(r'[^0-9]'), '');
     if (rawDigits.isEmpty) {
       setState(() {
+        _invalidateCheckout();
         _selectedDenom = null;
       });
       return;
@@ -172,6 +171,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
     }
 
     setState(() {
+      _invalidateCheckout();
       _selectedDenom = match;
     });
   }
@@ -180,6 +180,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
     final amount = denom['amount'] as int;
     final formatted = _thousandFormatter.format(amount);
     setState(() {
+      _invalidateCheckout();
       _selectedDenom = denom;
       _nominalController.value = TextEditingValue(
         text: formatted,
@@ -189,85 +190,123 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
   }
 
   Future<void> _loadLiveEmoneyProducts() async {
-    final currentReqId = ++_activeRequestId;
-    final requestedProvider = _selectedWallet['providerCode'] ?? 'dana';
-
+    final request = ++_activeRequestId;
+    final brand = _selectedWallet['providerCode'] as String;
+    final demo = ref.read(mockupModeProvider);
     setState(() {
+      _invalidateCheckout();
       _isLoadingProducts = true;
+      _openProduct = null;
+      _denoms = [];
+      _selectedDenom = null;
+      _nominalController.clear();
     });
 
-    final repo = ref.read(productRepositoryProvider);
-    final items = await repo.getProducts(category: 'emoney', provider: requestedProvider);
+    final products = demo
+        ? [ProductEntity.fromJson({
+            'sku_code': "${_selectedWallet['code']}OPEN",
+            'name': _selectedWallet['name'],
+            'open_amount': true,
+            'min_amount': 1000000,
+            'max_amount': 1000000000,
+            'admin_fee': 100000,
+          })]
+        : (await ref.read(productRepositoryProvider).getProducts(
+            category: 'emoney',
+            type: 'prepaid',
+          )).where((p) {
+            final operator = p.operatorCode?.trim().toLowerCase();
+            final wallet = switch (operator) {
+              'dnap' => 'dana',
+              'gpc' => 'gopay',
+              'spay' => 'shopeepay',
+              null || '' => p.providerCode?.trim().toLowerCase(),
+              _ => operator,
+            };
+            return p.isActive && wallet == brand;
+          }).toList();
 
-    if (!mounted || currentReqId != _activeRequestId) {
-      return;
-    }
+    if (!mounted || request != _activeRequestId) return;
+    final openProducts = products.where((p) =>
+        p.isOpenAmount &&
+        (p.minAmountCents ?? 0) > 0 &&
+        (p.maxAmountCents ?? 0) >= p.minAmountCents! &&
+        p.adminFeeCents >= 0).toList();
+    final open = openProducts.length == 1 ? openProducts.single : null;
+    final fixed = products.where((p) =>
+        !p.isOpenAmount &&
+        (p.baseAmountCents ?? 0) > 0 &&
+        p.baseAmountCents! % 100 == 0 &&
+        p.sellPriceCents >= p.baseAmountCents!).toList();
 
     setState(() {
       _isLoadingProducts = false;
-      if (items.isNotEmpty) {
-        _denoms = items.map((p) {
-          final fee = p.adminFeeCents > 0 ? p.adminFeeCents ~/ 100 : 1000;
-          final baseAmount = (p.sellPriceCents - p.adminFeeCents) > 0
-              ? (p.sellPriceCents - p.adminFeeCents) ~/ 100
-              : p.sellPriceCents ~/ 100;
-          return {
-            'sku': p.skuCode,
-            'amount': baseAmount,
-            'label': p.name,
-            'priceDisplay': p.sellPriceDisplay,
-            'adminFee': fee,
-          };
-        }).toList();
-      } else {
-        final code = _selectedWallet['code'] as String;
-        _denoms = [
-          {'sku': '${code}20', 'amount': 20000, 'label': 'Rp 20.000', 'priceDisplay': 'Rp 20.000', 'adminFee': 1000},
-          {'sku': '${code}50', 'amount': 50000, 'label': 'Rp 50.000', 'priceDisplay': 'Rp 50.000', 'adminFee': 1000},
-          {'sku': '${code}100', 'amount': 100000, 'label': 'Rp 100.000', 'priceDisplay': 'Rp 100.000', 'adminFee': 1000},
-          {'sku': '${code}200', 'amount': 200000, 'label': 'Rp 200.000', 'priceDisplay': 'Rp 200.000', 'adminFee': 1000},
-          {'sku': '${code}300', 'amount': 300000, 'label': 'Rp 300.000', 'priceDisplay': 'Rp 300.000', 'adminFee': 1000},
-          {'sku': '${code}500', 'amount': 500000, 'label': 'Rp 500.000', 'priceDisplay': 'Rp 500.000', 'adminFee': 1000},
-        ];
-      }
+      _openProduct = open;
+      _denoms = [
+        ...fixed.map((p) => {
+          'product': p,
+          'sku': p.skuCode,
+          'amount': p.baseAmountCents! ~/ 100,
+        }),
+        if (fixed.isEmpty && open != null)
+          for (final amount in [20000, 50000, 100000, 200000, 300000, 500000])
+            if (amount * 100 >= (open.minAmountCents ?? 0) &&
+                amount * 100 <= (open.maxAmountCents ?? 0))
+              {'product': open, 'sku': open.skuCode, 'amount': amount},
+      ];
     });
   }
 
-  Future<void> _performAccountInquiry() async {
+  void _continueToNominal() {
+    if (_phoneController.text.trim().length < 10) return;
+    setState(() {
+      _invalidateCheckout();
+      _currentStep = 2;
+    });
+  }
+
+  Future<void> _verifyAndConfirm() async {
+    final product = _checkoutProduct;
+    if (product == null || !_isNominalValid || _isInquiring) return;
     final phone = _phoneController.text.trim();
-    if (phone.length < 10) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Nomor ponsel akun minimal 10 digit')),
-      );
-      return;
+    final amount = _parsedNominal * 100;
+    final revision = ++_checkoutRevision;
+    final demo = ref.read(mockupModeProvider);
+    setState(() => _isInquiring = true);
+    try {
+      if (demo && phone == '081380312001') {
+        throw const AppException(message: 'Nomor akun demo tidak terdaftar.');
+      }
+      final data = demo
+          ? {'id': 999, 'customer_name': 'Pelanggan Demo', 'customer_number': phone, 'status': 'success', 'admin_fee': product.adminFeeCents}
+          : await ref.read(productRepositoryProvider).inquireProduct(
+              skuCode: product.skuCode,
+              customerNumber: phone,
+            );
+      if (!mounted || revision != _checkoutRevision) return;
+      final name = data['customer_name']?.toString().trim() ?? '';
+      final id = data['id'];
+      final expiry = DateTime.tryParse(data['expires_at']?.toString() ?? '');
+      final inquiryProduct = data['product'];
+      final quotedFee = data['admin_fee'];
+      if (id is! int || id <= 0 || name.isEmpty ||
+          data['customer_number'] != phone || data['status'] != 'success' ||
+          (inquiryProduct is Map && inquiryProduct['sku_code'] != product.skuCode) ||
+          (product.isOpenAmount && (quotedFee is! int || quotedFee < 0)) ||
+          (!demo && expiry == null)) {
+        throw const AppException(message: 'Hasil pengecekan akun tidak valid. Coba lagi.');
+      }
+      final total = product.isOpenAmount ? amount + (quotedFee as int) : product.sellPriceCents;
+      setState(() => _verifiedCustomerName = name);
+      _showMandiriConfirmationSheet(product, phone, amount, total, id, expiry, revision);
+    } catch (error) {
+      if (!mounted || revision != _checkoutRevision) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(error is AppException ? error.message : 'Nomor akun belum dapat diperiksa.'),
+      ));
+    } finally {
+      if (mounted && revision == _checkoutRevision) setState(() => _isInquiring = false);
     }
-
-    setState(() {
-      _isInquiring = true;
-    });
-
-    await Future.delayed(const Duration(milliseconds: 550));
-
-    if (!mounted) return;
-
-    if (phone == '081380312001') {
-      setState(() {
-        _isInquiring = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.error,
-          content: Text('Nomor akun tidak terdaftar di ${_selectedWallet['name']} (RC: 0014)'),
-        ),
-      );
-      return;
-    }
-
-    setState(() {
-      _isInquiring = false;
-      _verifiedCustomerName = 'PENGGUNA ${_selectedWallet['name']} - ${phone.substring(phone.length - 4)}';
-      _currentStep = 2; // Pindah ke layar nominal
-    });
   }
 
   @override
@@ -278,15 +317,25 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
   }
 
   // Slide-up Bottom Sheet Konfirmasi Top-up Ala Livin' Mandiri
-  void _showMandiriConfirmationSheet() {
-    final phone = _phoneController.text.trim();
-    final nominal = _parsedNominal;
-    final fee = _adminFee;
-    final total = _totalPayment;
+  void _showMandiriConfirmationSheet(
+    ProductEntity product, String phone, int amount, int total,
+    int inquiryId, DateTime? expiry, int revision,
+  ) {
+    final pageContext = context;
+    final nominalDisplay = CurrencyFormatter.formatCents(amount);
+    final feeDisplay = CurrencyFormatter.formatCents(total - amount);
+    final totalDisplay = CurrencyFormatter.formatCents(total);
+    var confirmed = false;
 
-    final nominalDisplay = CurrencyFormatter.format(nominal);
-    final feeDisplay = fee > 0 ? CurrencyFormatter.format(fee) : 'Gratis (Rp. 0)';
-    final totalDisplay = CurrencyFormatter.format(total);
+    bool canPay() {
+      if (!pageContext.mounted || revision != _checkoutRevision) return false;
+      if (expiry == null || expiry.isAfter(DateTime.now())) return true;
+      setState(_invalidateCheckout);
+      ScaffoldMessenger.of(pageContext).showSnackBar(
+        const SnackBar(content: Text('Inquiry sudah kedaluwarsa. Silakan cek ulang.')),
+      );
+      return false;
+    }
 
     showModalBottomSheet<void>(
       context: context,
@@ -474,38 +523,32 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                     child: SlideToPayButton(
                       labelText: 'Geser untuk Top Up',
                       onCompleted: () async {
-                        Navigator.of(context).pop(); // Tutup bottom sheet
-                        final pin = await PinDialog.show(this.context);
-                        if (pin != null && pin.length == 6) {
-                          if (!this.context.mounted) return;
+                        if (confirmed) return;
+                        confirmed = true;
+                        Navigator.of(sheetContext).pop();
+                        if (!canPay()) return;
+                        final pin = await PinDialog.show(pageContext);
+                        if (!pageContext.mounted || !canPay() || pin?.length != 6) return;
 
-                          final sku = _selectedDenom != null
-                              ? (_selectedDenom!['sku'] as String)
-                              : '${_selectedWallet['code']}${nominal ~/ 1000}';
+                        final tempTx = TransactionEntity(
+                          id: 0,
+                          skuCode: product.skuCode,
+                          productName: product.name,
+                          customerNumber: phone,
+                          amountCents: amount,
+                          amountDisplay: nominalDisplay,
+                          sellPriceCents: total,
+                          sellPriceDisplay: totalDisplay,
+                          status: 'pending',
+                          createdAt: DateTime.now(),
+                        );
 
-                          final tempTx = TransactionEntity(
-                            id: 0,
-                            skuCode: sku,
-                            productName: '${_selectedWallet['name']} $nominalDisplay',
-                            customerNumber: phone,
-                            amountCents: nominal * 100,
-                            amountDisplay: nominalDisplay,
-                            sellPriceCents: total * 100,
-                            sellPriceDisplay: totalDisplay,
-                            status: 'pending',
-                            providerRef: null,
-                            createdAt: DateTime.now(),
-                          );
-
-                          this.context.pushReplacement(
-                            '/receipt',
-                            extra: ReceiptArgs(
-                              transaction: tempTx,
-                              pinToExecute: pin,
-                              amount: nominal * 100,
-                            ),
-                          );
-                        }
+                        pageContext.pushReplacement('/receipt', extra: ReceiptArgs(
+                          transaction: tempTx,
+                          pinToExecute: pin,
+                          inquiryId: inquiryId,
+                          amount: product.isOpenAmount ? amount : null,
+                        ));
                       },
                     ),
                   ),
@@ -533,14 +576,12 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<bool>(mockupModeProvider, (previous, next) {
-      if (!next && mounted) {
-        setState(() {
-          _phoneController.clear();
-          _nominalController.clear();
-          _selectedDenom = null;
-        });
-      }
+    ref.listen<bool>(mockupModeProvider, (_, demo) {
+      setState(() {
+        _phoneController.text = demo ? '081380312000' : '';
+        _currentStep = 0;
+      });
+      _loadLiveEmoneyProducts();
     });
 
     return Scaffold(
@@ -554,6 +595,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                 icon: const Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
                 onPressed: () {
                   setState(() {
+                    _invalidateCheckout();
                     _currentStep--;
                   });
                 },
@@ -624,6 +666,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                 return Padding(
                   padding: const EdgeInsets.only(right: 12),
                   child: InkWell(
+                    key: ValueKey('emoney_wallet_${wallet['providerCode']}'),
                     onTap: () {
                       setState(() {
                         _selectedWallet = wallet;
@@ -716,7 +759,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-            itemCount: _savedRecipients.length,
+            itemCount: ref.watch(mockupModeProvider) ? _savedRecipients.length : 0,
             separatorBuilder: (context, index) => const Divider(height: 24, color: Color(0xFFF1F5F9)),
             itemBuilder: (context, index) {
               final recipient = _savedRecipients[index];
@@ -731,8 +774,8 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                   setState(() {
                     _selectedWallet = matchWallet;
                     _phoneController.text = recipient['phone'] as String;
-                    _verifiedCustomerName = recipient['name'] as String;
-                    _currentStep = 2; // Langsung loncat ke nominal
+                    _invalidateCheckout();
+                    _currentStep = 1;
                   });
                   _loadLiveEmoneyProducts();
                 },
@@ -857,7 +900,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                   hint: 'Contoh: 0812 3456 7890',
                   keyboardType: TextInputType.phone,
                   prefix: const Icon(Icons.phone_android_rounded, color: AppColors.textSecondary),
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) => setState(_invalidateCheckout),
                   suffix: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -899,7 +942,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                   ? AppColors.primaryNavy
                   : const Color(0xFFCBD5E1),
               onPressed: _phoneController.text.trim().length >= 10 && !_isInquiring
-                  ? _performAccountInquiry
+                  ? _continueToNominal
                   : null,
             ),
           ),
@@ -942,7 +985,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                             child: Text(
                               _verifiedCustomerName.isNotEmpty
                                   ? _verifiedCustomerName
-                                  : 'PENGGUNA ${_selectedWallet['name']}',
+                                  : _selectedWallet['name'] as String,
                               style: AppTypography.titleMedium.copyWith(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 15,
@@ -951,6 +994,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                             ),
                           ),
                           const SizedBox(width: 6),
+                          if (_verifiedCustomerName.isNotEmpty)
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
@@ -1022,10 +1066,10 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                     color: const Color(0xFFF8FAFC),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: nominal > 0 && nominal < 10000
+                      color: nominal > 0 && !_isNominalValid
                           ? AppColors.error
-                          : (nominal >= 10000 ? AppColors.accentEmerald : AppColors.borderLight),
-                      width: nominal >= 10000 ? 1.5 : 1.0,
+                          : (_isNominalValid ? AppColors.accentEmerald : AppColors.borderLight),
+                      width: _isNominalValid ? 1.5 : 1.0,
                     ),
                   ),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
@@ -1043,6 +1087,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                         child: TextField(
                           controller: _nominalController,
                           keyboardType: TextInputType.number,
+                          readOnly: _openProduct == null,
                           onChanged: _onNominalChanged,
                           style: AppTypography.titleLarge.copyWith(
                             fontWeight: FontWeight.bold,
@@ -1067,6 +1112,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                           onPressed: () {
                             _nominalController.clear();
                             setState(() {
+                              _invalidateCheckout();
                               _selectedDenom = null;
                             });
                           },
@@ -1075,17 +1121,9 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                   ),
                 ),
 
-                if (nominal > 0 && nominal < 10000) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    '⚠️ Nominal minimum adalah Rp 10.000',
-                    style: AppTypography.bodySmall.copyWith(
-                      color: AppColors.error,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+                if (_openProduct case final open?)
+                  Text('Nominal: ${CurrencyFormatter.formatCents(open.minAmountCents ?? 0)}'
+                       '?${CurrencyFormatter.formatCents(open.maxAmountCents ?? 0)}'),
               ],
             ),
           ),
@@ -1107,6 +1145,11 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
           ),
           const SizedBox(height: 12),
 
+          if (!_isLoadingProducts && _denoms.isEmpty && _openProduct == null)
+            TextButton(
+              onPressed: _loadLiveEmoneyProducts,
+              child: const Text('Produk belum tersedia. Muat ulang'),
+            ),
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -1119,7 +1162,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
             ),
             itemBuilder: (context, index) {
               final denom = _denoms[index];
-              final isSelected = _selectedDenom != null && _selectedDenom!['sku'] == denom['sku'];
+              final isSelected = _selectedDenom == denom;
 
               return InkWell(
                 onTap: () => _selectPresetDenom(denom),
@@ -1166,7 +1209,8 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
               child: CustomButton(
                 text: 'Lanjutkan',
                 backgroundColor: _isNominalValid ? AppColors.accentEmerald : const Color(0xFFCBD5E1),
-                onPressed: _isNominalValid ? _showMandiriConfirmationSheet : null,
+                isLoading: _isInquiring,
+                onPressed: _isNominalValid ? _verifyAndConfirm : null,
               ),
             ),
         ],

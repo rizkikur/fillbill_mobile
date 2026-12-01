@@ -136,6 +136,8 @@ final appRouter = GoRouter(
             transaction: args.transaction,
             pinToExecute: args.pinToExecute,
             inquiryId: args.inquiryId,
+            amount: args.amount,
+            pendingPayment: args.pendingPayment,
           );
         } else if (state.extra is TransactionEntity) {
           return ReceiptScreen(transaction: state.extra as TransactionEntity);

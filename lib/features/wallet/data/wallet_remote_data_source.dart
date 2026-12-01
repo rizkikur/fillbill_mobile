@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/errors/app_exception.dart';
 import '../../../core/network/api_response.dart';
 import '../../../core/network/dio_client.dart';
 import '../domain/wallet_entity.dart';
@@ -13,6 +14,7 @@ abstract class WalletRemoteDataSource {
     String paymentGateway = 'midtrans',
     required String idempotencyKey,
   });
+  Future<TopupResultEntity> getTopupStatus(int id);
   Future<ApiResponse<List<WalletMutationEntity>>> getMutations({String? type, int page = 1});
 }
 
@@ -54,16 +56,46 @@ class WalletRemoteDataSourceImpl implements WalletRemoteDataSource {
         'payment_gateway': paymentGateway,
       },
       options: Options(
+        validateStatus: (status) => status != null &&
+            ((status >= 200 && status < 300) || status == 409),
         headers: {
           'Idempotency-Key': idempotencyKey,
         },
       ),
     );
 
+    final response = res.data as Map<String, dynamic>;
+    if (res.statusCode == 409) {
+      final original = response['data'];
+      if (response['error_code'] == 'IDEMPOTENCY_CONFLICT' &&
+          original is Map<String, dynamic> &&
+          original['data'] is Map<String, dynamic>) {
+        return ApiResponse.fromJson(
+          original,
+          (json) => TopupResultEntity.fromJson(json as Map<String, dynamic>),
+        );
+      }
+      throw AppException.fromResponse(response, 409);
+    }
+
     return ApiResponse.fromJson(
-      res.data,
+      response,
       (json) => TopupResultEntity.fromJson(json as Map<String, dynamic>),
     );
+  }
+
+  @override
+  Future<TopupResultEntity> getTopupStatus(int id) async {
+    final response = await _client.get(ApiEndpoints.walletTopupDetail(id));
+    final result = ApiResponse<TopupResultEntity>.fromJson(
+      response.data,
+      (json) => TopupResultEntity.fromJson(json as Map<String, dynamic>),
+    );
+    final topup = result.data;
+    if (!result.success || topup == null || topup.id != id) {
+      throw const AppException(message: 'Status top-up belum dapat dikonfirmasi.');
+    }
+    return topup;
   }
 
   @override

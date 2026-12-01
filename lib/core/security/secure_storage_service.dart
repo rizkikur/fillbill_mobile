@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../constants/storage_keys.dart';
 
@@ -5,10 +7,11 @@ class SecureStorageService {
   final FlutterSecureStorage _storage;
 
   SecureStorageService([FlutterSecureStorage? storage])
-      : _storage = storage ??
-            const FlutterSecureStorage(
-              aOptions: AndroidOptions(encryptedSharedPreferences: true),
-            );
+    : _storage =
+          storage ??
+          const FlutterSecureStorage(
+            aOptions: AndroidOptions(encryptedSharedPreferences: true),
+          );
 
   Future<void> saveAuthToken(String token) async {
     await _storage.write(key: StorageKeys.authToken, value: token);
@@ -75,8 +78,35 @@ class SecureStorageService {
     await _storage.delete(key: StorageKeys.onboardingCompleted);
   }
 
+  static const _paymentStorage = MethodChannel('fillbill/payment_recovery');
+  bool get _usesAndroidPaymentStorage =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  Future<String?> readPendingPayment(String scope) {
+    if (_usesAndroidPaymentStorage) {
+      return _paymentStorage.invokeMethod<String>('read', {'scope': scope});
+    }
+    return _storage.read(key: 'pending_payment_v1_$scope');
+  }
+
+  Future<void> savePendingPayment(String scope, String value) {
+    if (_usesAndroidPaymentStorage) {
+      return _paymentStorage.invokeMethod<void>('write', {
+        'scope': scope,
+        'value': value,
+      });
+    }
+    return _storage.write(key: 'pending_payment_v1_$scope', value: value);
+  }
+
+  Future<void> clearPendingPayment(String scope) {
+    if (_usesAndroidPaymentStorage) {
+      return _paymentStorage.invokeMethod<void>('clear', {'scope': scope});
+    }
+    return _storage.delete(key: 'pending_payment_v1_$scope');
+  }
+
   Future<void> clearAll() async {
     await _storage.deleteAll();
   }
 }
-

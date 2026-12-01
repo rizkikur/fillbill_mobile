@@ -3,7 +3,9 @@ import '../../features/auth/presentation/auth_notifier.dart';
 import '../security/secure_storage_service.dart';
 import 'app_config.dart';
 
-final mockupModeProvider = StateNotifierProvider<MockupModeNotifier, bool>((ref) {
+final mockupModeProvider = StateNotifierProvider<MockupModeNotifier, bool>((
+  ref,
+) {
   final storage = ref.watch(secureStorageProvider);
   return MockupModeNotifier(storage);
 });
@@ -11,22 +13,19 @@ final mockupModeProvider = StateNotifierProvider<MockupModeNotifier, bool>((ref)
 class MockupModeNotifier extends StateNotifier<bool> {
   final SecureStorageService _storage;
 
-  MockupModeNotifier(this._storage) : super(AppConfig.isMockupEnabled) {
-    _loadFromStorage();
-  }
+  Future<void> _pendingWrite = Future<void>.value();
 
-  Future<void> _loadFromStorage() async {
-    final saved = await _storage.isMockupEnabled();
-    if (saved != null) {
-      state = saved;
-      AppConfig.setMockupEnabled(saved);
-    }
-  }
+  MockupModeNotifier(this._storage) : super(AppConfig.isMockupEnabled);
 
-  Future<void> setEnabled(bool value) async {
-    state = value;
+  Future<void> setEnabled(bool value) {
+    value = AppConfig.isMockupAllowed && value;
     AppConfig.setMockupEnabled(value);
-    await _storage.setMockupEnabled(value);
+    state = value;
+    final write = _pendingWrite.then((_) => _storage.setMockupEnabled(value));
+    _pendingWrite = write.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return write;
   }
 }
-

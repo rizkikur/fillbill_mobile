@@ -8,6 +8,7 @@ import '../../../core/widgets/skeleton_loader.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../domain/transaction_entity.dart';
+import 'pending_payment_banner.dart';
 import 'transaction_notifier.dart';
 
 class TransactionsScreen extends ConsumerWidget {
@@ -33,6 +34,7 @@ class TransactionsScreen extends ConsumerWidget {
       ),
       body: Column(
         children: [
+          const PendingPaymentBanner(),
           // Modern Status Filter Chips Bar
           Container(
             width: double.infinity,

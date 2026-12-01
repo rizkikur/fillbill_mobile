@@ -1,3 +1,5 @@
+import '../../../core/config/app_config.dart';
+import '../../../core/errors/app_exception.dart';
 import '../../../core/security/secure_storage_service.dart';
 import '../domain/user_entity.dart';
 import 'auth_remote_data_source.dart';
@@ -9,7 +11,10 @@ class AuthRepository {
   AuthRepository(this._remoteSource, this._storageService);
 
   Future<void> requestOtp({required String phone, required String purpose}) async {
-    await _remoteSource.requestOtp(phone: phone, purpose: purpose);
+    final response = await _remoteSource.requestOtp(phone: phone, purpose: purpose);
+    if (!response.success) {
+      throw AppException(message: response.message ?? 'Gagal meminta OTP.', code: response.errorCode);
+    }
   }
 
   Future<UserEntity> register({
@@ -27,7 +32,9 @@ class AuthRepository {
   }) async {
     final res = await _remoteSource.verifyRegister(phone: phone, code: code);
     final result = res.data!;
-    await _storageService.saveAuthToken(result.token);
+    if (!result.token.startsWith('demo_token_')) {
+      await _storageService.saveAuthToken(result.token);
+    }
     return result.user;
   }
 
@@ -37,32 +44,36 @@ class AuthRepository {
   }) async {
     final res = await _remoteSource.loginOtp(phone: phone, code: code);
     final result = res.data!;
-    await _storageService.saveAuthToken(result.token);
+    if (!result.token.startsWith('demo_token_')) {
+      await _storageService.saveAuthToken(result.token);
+    }
     return result.user;
   }
 
   Future<UserEntity?> checkSavedSession() async {
-    final token = await _storageService.getAuthToken();
-    if (token == null || token.isEmpty) return null;
+    if (!AppConfig.isMockupEnabled) {
+      final token = await _storageService.getAuthToken();
+      if (token == null ||
+          token.isEmpty ||
+          token.startsWith('demo_token_') ||
+          token.startsWith('DEMO-SANCTUM-TOKEN-')) {
+        return null;
+      }
+    }
 
     try {
       final res = await _remoteSource.getProfile();
       return res.data;
     } catch (_) {
-      // Jika offline, coba gunakan mock user
-      return const UserEntity(
-        id: 1,
-        name: 'Budi Santoso',
-        phone: '+6281234567890',
-        role: 'user',
-        tier: 'end_user',
-        isVerified: true,
-      );
+      return null;
     }
   }
 
   Future<void> setupPin({required String pin, required String pinConfirmation}) async {
-    await _remoteSource.setupPin(pin: pin, pinConfirmation: pinConfirmation);
+    final response = await _remoteSource.setupPin(pin: pin, pinConfirmation: pinConfirmation);
+    if (!response.success) {
+      throw AppException(message: response.message ?? 'Gagal menyimpan PIN.', code: response.errorCode);
+    }
   }
 
   Future<void> saveToken(String token) async {
@@ -70,6 +81,7 @@ class AuthRepository {
   }
 
   Future<void> logout() async {
+    if (AppConfig.isMockupEnabled) return;
     try {
       await _remoteSource.logout();
     } catch (_) {}

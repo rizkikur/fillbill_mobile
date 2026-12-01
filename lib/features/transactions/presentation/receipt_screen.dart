@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/config/app_config.dart';
+import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/currency_formatter.dart';
@@ -11,7 +13,10 @@ import '../../../core/widgets/dashed_divider.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../products/presentation/product_notifier.dart';
 import '../../wallet/presentation/wallet_notifier.dart';
+import '../../auth/presentation/auth_notifier.dart';
+import '../data/payment_recovery_store.dart';
 import '../domain/transaction_entity.dart';
+import 'pin_dialog.dart';
 import 'transaction_notifier.dart';
 
 class ReceiptArgs {
@@ -19,12 +24,14 @@ class ReceiptArgs {
   final String? pinToExecute;
   final int? inquiryId;
   final int? amount;
+  final PendingPayment? pendingPayment;
 
   const ReceiptArgs({
     required this.transaction,
     this.pinToExecute,
     this.inquiryId,
     this.amount,
+    this.pendingPayment,
   });
 }
 
@@ -33,6 +40,7 @@ class ReceiptScreen extends ConsumerStatefulWidget {
   final String? pinToExecute;
   final int? inquiryId;
   final int? amount;
+  final PendingPayment? pendingPayment;
 
   const ReceiptScreen({
     super.key,
@@ -40,14 +48,26 @@ class ReceiptScreen extends ConsumerStatefulWidget {
     this.pinToExecute,
     this.inquiryId,
     this.amount,
+    this.pendingPayment,
   });
 
   @override
   ConsumerState<ReceiptScreen> createState() => _ReceiptScreenState();
 }
 
+class _PendingPaymentExists implements Exception {
+  final PendingPayment payment;
+  const _PendingPaymentExists(this.payment);
+}
+
 class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTickerProviderStateMixin {
   late TransactionEntity _currentTx;
+  late final int _paymentModeRevision;
+  late final String _paymentKey = ref.read(transactionRepositoryProvider).generateIdempotencyKey();
+  PendingPayment? _pending;
+  bool _isCheckingRecovery = false;
+  bool _isSubmitting = false;
+  bool _isRetryPromptOpen = false;
   StreamSubscription<TransactionEntity>? _pollingSub;
   bool _isManualRefreshing = false;
   late AnimationController _pulseController;
@@ -57,6 +77,8 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
   void initState() {
     super.initState();
     _currentTx = widget.transaction;
+    _pending = widget.pendingPayment;
+    _paymentModeRevision = AppConfig.mockupRevision;
 
     _pulseController = AnimationController(
       vsync: this,
@@ -71,7 +93,9 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
     // Gunakan addPostFrameCallback agar tidak memodifikasi Riverpod provider saat widget tree sedang build (initState)
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (widget.pinToExecute != null && widget.pinToExecute!.isNotEmpty) {
+      if (_pending != null) {
+        _lookupPendingPayment();
+      } else if (widget.pinToExecute != null && widget.pinToExecute!.isNotEmpty) {
         _executeInitialPayment(widget.pinToExecute!, widget.inquiryId);
       } else if (_isProcessing && _currentTx.id > 0) {
         _startBackgroundPolling();
@@ -90,42 +114,188 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
       _currentTx.status.toLowerCase() == 'pending' ||
       _currentTx.status.toLowerCase() == 'processing';
 
+  bool get _isUnconfirmed => _currentTx.status == 'unconfirmed';
+
   bool get _isSuccess => _currentTx.status.toLowerCase() == 'success';
 
   bool get _isFailed =>
       _currentTx.status.toLowerCase() == 'failed' ||
       _currentTx.status.toLowerCase() == 'cancelled';
 
-  Future<void> _executeInitialPayment(String pin, int? inquiryId) async {
+  void _showPendingPayment(PendingPayment payment) {
+    if (!mounted) return;
+    setState(() {
+      _pending = payment;
+      _currentTx = payment.preview.copyWith(status: 'unconfirmed');
+    });
+  }
+
+  Future<void> _clearRecovery(
+    PaymentRecoveryStore store,
+    String scope,
+    String key,
+  ) async {
     try {
+      await store.clear(scope, key);
+    } catch (_) {
+      // A later status lookup can reconcile a record that could not be removed.
+    }
+    if (mounted) ref.invalidate(pendingPaymentProvider);
+  }
+
+  void _showTransaction(TransactionEntity transaction) {
+    if (!mounted) return;
+    setState(() {
+      _pending = null;
+      _currentTx = transaction;
+    });
+    if (_isSuccess) {
+      _triggerSuccessRefresh();
+    } else if (_isProcessing && transaction.id > 0) {
+      _startBackgroundPolling();
+    }
+  }
+
+  Future<void> _executeInitialPayment(String pin, int? inquiryId) async {
+    if (_isSubmitting || _paymentModeRevision != AppConfig.mockupRevision) return;
+    final demo = AppConfig.isMockupEnabled;
+    final scope = demo ? null : ref.read(paymentRecoveryScopeProvider);
+    final store = ref.read(paymentRecoveryStoreProvider);
+    final recovery = _pending;
+    final attempt = recovery ?? PendingPayment(
+      key: _paymentKey,
+      preview: _currentTx,
+      inquiryId: inquiryId,
+      amount: widget.amount ?? (_currentTx.amountCents > 0 ? _currentTx.amountCents : null),
+    );
+    var persisted = recovery != null;
+    var preparedToSubmit = false;
+
+    setState(() => _isSubmitting = true);
+    try {
+      if (!demo && scope == null) {
+        throw const AppException(message: 'Masuk kembali sebelum melakukan pembayaran.');
+      }
+      if (scope != null && recovery == null) {
+        final saved = await store.read(scope);
+        if (!mounted) return;
+        if (saved != null) throw _PendingPaymentExists(saved);
+      }
+      if (!mounted || _paymentModeRevision != AppConfig.mockupRevision) return;
+
       final realTx = await ref.read(transactionExecutionProvider.notifier).submitPayment(
-        skuCode: _currentTx.skuCode,
-        customerNumber: _currentTx.customerNumber,
-        inquiryId: inquiryId,
-        amount: widget.amount ?? (_currentTx.amountCents > 0 ? _currentTx.amountCents : null),
+        skuCode: attempt.preview.skuCode,
+        customerNumber: attempt.preview.customerNumber,
+        inquiryId: attempt.inquiryId,
+        amount: attempt.amount,
         pin: pin,
+        idempotencyKey: attempt.key,
+        beforeSubmit: scope == null ? null : () async {
+          if (!mounted || ref.read(paymentRecoveryScopeProvider) != scope) {
+            throw const AppException(message: 'Sesi pembayaran berubah.');
+          }
+          final saved = await store.reserve(scope, attempt);
+          if (mounted) ref.invalidate(pendingPaymentProvider);
+          if (saved.key != attempt.key) throw _PendingPaymentExists(saved);
+          persisted = true;
+          if (!mounted || ref.read(paymentRecoveryScopeProvider) != scope) {
+            throw const AppException(message: 'Sesi pembayaran berubah.');
+          }
+          preparedToSubmit = true;
+        },
       );
 
-      if (mounted) {
-        setState(() {
-          _currentTx = realTx;
-        });
-
-        if (realTx.status.toLowerCase() == 'success') {
-          _triggerSuccessRefresh();
-        } else if (_isProcessing && realTx.id > 0) {
-          _startBackgroundPolling();
-        }
+      if (scope != null) await _clearRecovery(store, scope, attempt.key);
+      _showTransaction(realTx);
+    } catch (error) {
+      if (error is _PendingPaymentExists) {
+        _showPendingPayment(error.payment);
+        return;
       }
-    } catch (e) {
-      if (mounted) {
+      final code = error is AppException ? error.code : null;
+      final serverRejected = preparedToSubmit && const {
+        'INQUIRY_REQUIRED',
+        'INQUIRY_EXPIRED',
+        'INQUIRY_AMOUNT_MISMATCH',
+        'OPEN_AMOUNT_OUT_OF_RANGE',
+        'INSUFFICIENT_BALANCE',
+        'PRODUCT_NOT_FOUND',
+        'PRODUCT_INACTIVE',
+        'VALIDATION_ERROR',
+      }.contains(code);
+      if (persisted && scope != null && serverRejected) {
+        await _clearRecovery(store, scope, attempt.key);
+      }
+      if (!mounted) return;
+      if (!demo && (error is PaymentOutcomeUnknown || (persisted && !serverRejected))) {
+        _showPendingPayment(attempt);
+        if (error is! PaymentOutcomeUnknown) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(error is AppException ? error.message : error.toString())),
+          );
+        }
+      } else {
         setState(() {
+          _pending = null;
           _currentTx = _currentTx.copyWith(
             status: 'failed',
-            failureReason: e.toString().replaceAll('Exception: ', ''),
+            failureReason: error is AppException ? error.message : error.toString(),
           );
         });
       }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<bool> _lookupPendingPayment() async {
+    final pending = _pending;
+    if (pending == null || _isCheckingRecovery || _isSubmitting) return false;
+    if (AppConfig.isMockupEnabled) return true;
+    final scope = ref.read(paymentRecoveryScopeProvider);
+    if (scope == null || _paymentModeRevision != AppConfig.mockupRevision) return false;
+    final store = ref.read(paymentRecoveryStoreProvider);
+    final client = ref.read(dioClientProvider);
+
+    setState(() => _isCheckingRecovery = true);
+    try {
+      final saved = await store.read(scope);
+      if (!mounted || ref.read(paymentRecoveryScopeProvider) != scope ||
+          saved?.key != pending.key) {
+        return false;
+      }
+      final found = await findSubmittedPayment(client, pending.key);
+      if (!mounted || ref.read(paymentRecoveryScopeProvider) != scope) return false;
+      if (found == null) return saved?.key == pending.key;
+      await _clearRecovery(store, scope, pending.key);
+      _showTransaction(found);
+      return false;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Status belum dapat dicek. Tarik layar untuk mencoba lagi.'),
+        ));
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _isCheckingRecovery = false);
+    }
+  }
+
+  Future<void> _retryUnconfirmedPayment() async {
+    if (_isSubmitting || _isRetryPromptOpen || _isCheckingRecovery ||
+        _paymentModeRevision != AppConfig.mockupRevision) {
+      return;
+    }
+    _isRetryPromptOpen = true;
+    try {
+      if (!await _lookupPendingPayment() || !mounted) return;
+      final pin = await PinDialog.show(context);
+      if (mounted && pin != null && pin.length == 6) {
+        await _executeInitialPayment(pin, widget.inquiryId);
+      }
+    } finally {
+      _isRetryPromptOpen = false;
     }
   }
 
@@ -147,6 +317,10 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
   }
 
   Future<void> _refreshStatusManually() async {
+    if (_isUnconfirmed) {
+      await _lookupPendingPayment();
+      return;
+    }
     if (_isManualRefreshing || _currentTx.id <= 0) return;
     setState(() => _isManualRefreshing = true);
 
@@ -184,7 +358,8 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
   @override
   Widget build(BuildContext context) {
     final sn = _currentTx.effectiveSerialNumber;
-    final hasSn = sn.isNotEmpty && sn != '-';
+    final isPlnToken = _currentTx.isPlnToken;
+    final hasSn = sn.isNotEmpty && sn != '-' && (!isPlnToken || _isSuccess);
 
     return Scaffold(
       backgroundColor: AppColors.bgLight,
@@ -308,6 +483,9 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
                     if (hasSn) ...[
                       _buildSerialBox(sn),
                       const SizedBox(height: 16),
+                    ] else if (isPlnToken && _isSuccess) ...[
+                      const Text('Token listrik belum tersedia. Tarik layar ke bawah untuk cek ulang.'),
+                      const SizedBox(height: 16),
                     ] else if (_isProcessing) ...[
                       _buildProcessingBox(),
                       const SizedBox(height: 16),
@@ -317,7 +495,9 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
                     ],
 
                     Text(
-                      _isProcessing
+                      _isUnconfirmed
+                          ? 'Hasil pembayaran belum diterima. Percobaan ini bisa dilanjutkan dari Beranda atau Riwayat.'
+                          : _isProcessing
                           ? 'Transaksi Anda aman. Anda dapat menutup halaman ini kapan saja dan memantau statusnya di menu Riwayat.'
                           : 'Simpan bukti transaksi ini sebagai tanda terima yang sah.',
                       textAlign: TextAlign.center,
@@ -362,6 +542,15 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
                   ),
                 ),
               ] else ...[
+                if (_isUnconfirmed) ...[
+                  CustomButton(
+                    text: 'Kirim Ulang Pembayaran Ini',
+                    onPressed: _isSubmitting || _isCheckingRecovery || _paymentModeRevision != AppConfig.mockupRevision
+                        ? null
+                        : _retryUnconfirmedPayment,
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 // Transaksi Sedang Diproses / Gagal:
                 // Tidak ada tombol redundan "Cek Status" (otomatis polling background & pull-to-refresh)
                 CustomButton(
@@ -417,6 +606,9 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
   }
 
   Widget _buildStatusTitle() {
+    if (_isUnconfirmed) {
+      return Text('Pembayaran Belum Terkonfirmasi', style: AppTypography.titleLarge);
+    }
     if (_isSuccess) {
       return Text('Transaksi Berhasil!', style: AppTypography.titleLarge);
     } else if (_isFailed) {
@@ -535,7 +727,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                _currentTx.productName.toLowerCase().contains('token')
+                _currentTx.isPlnToken
                     ? 'TOKEN LISTRIK PLN (20 DIGIT)'
                     : 'NOMOR SERI / SN',
                 style: AppTypography.bodySmall.copyWith(
@@ -549,7 +741,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        _currentTx.productName.toLowerCase().contains('token')
+                        _currentTx.isPlnToken
                             ? 'Token PLN berhasil disalin!'
                             : 'Nomor Seri / SN berhasil disalin!',
                       ),

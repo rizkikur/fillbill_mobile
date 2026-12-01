@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/config/mockup_provider.dart';
+import '../../../core/errors/app_exception.dart';
 import '../../auth/presentation/auth_notifier.dart';
 import '../data/transaction_remote_data_source.dart';
 import '../data/transaction_repository.dart';
@@ -9,6 +11,10 @@ final transactionRepositoryProvider = Provider<TransactionRepository>((ref) {
   final storage = ref.watch(secureStorageProvider);
   return TransactionRepository(TransactionRemoteDataSourceImpl(client), storage);
 });
+
+class PaymentOutcomeUnknown implements Exception {
+  const PaymentOutcomeUnknown();
+}
 
 enum ExecutionStatus {
   idle,
@@ -71,8 +77,11 @@ class TransactionExecutionNotifier extends StateNotifier<TransactionExecutionSta
     int? inquiryId,
     int? amount,
     required String pin,
+    String? idempotencyKey,
+    Future<void> Function()? beforeSubmit,
   }) async {
-    final key = state.idempotencyKey ?? _repo.generateIdempotencyKey();
+    final key = idempotencyKey ?? _repo.generateIdempotencyKey();
+    var submitted = false;
     state = state.copyWith(status: ExecutionStatus.authenticatingPin, errorMessage: null);
 
     try {
@@ -81,6 +90,8 @@ class TransactionExecutionNotifier extends StateNotifier<TransactionExecutionSta
 
       // 2. Kirim transaksi dengan Idempotency-Key
       state = state.copyWith(status: ExecutionStatus.executing);
+      if (beforeSubmit != null) await beforeSubmit();
+      submitted = true;
       final initialTx = await _repo.executePayment(
         skuCode: skuCode,
         customerNumber: customerNumber,
@@ -97,6 +108,13 @@ class TransactionExecutionNotifier extends StateNotifier<TransactionExecutionSta
 
       return initialTx;
     } catch (e) {
+      final definitiveResponse = e is AppException &&
+          e.statusCode != null && e.statusCode! >= 400 && e.statusCode! < 500 &&
+          e.statusCode != 408 && e.statusCode != 409;
+      if (submitted && !definitiveResponse) {
+        state = state.copyWith(status: ExecutionStatus.polling);
+        throw const PaymentOutcomeUnknown();
+      }
       final msg = e.toString().replaceAll('Exception: ', '');
       state = state.copyWith(status: ExecutionStatus.failed, errorMessage: msg);
       rethrow;
@@ -197,6 +215,7 @@ class TransactionHistoryState {
 
 final transactionHistoryProvider =
     StateNotifierProvider<TransactionHistoryNotifier, TransactionHistoryState>((ref) {
+  ref.watch(mockupModeProvider);
   final repo = ref.watch(transactionRepositoryProvider);
   return TransactionHistoryNotifier(repo);
 });
@@ -214,8 +233,10 @@ class TransactionHistoryNotifier extends StateNotifier<TransactionHistoryState> 
 
     try {
       final list = await _repo.getHistory(status: status == 'all' ? null : status);
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, transactions: list);
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
     }
   }

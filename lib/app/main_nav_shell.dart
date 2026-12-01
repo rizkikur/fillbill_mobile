@@ -99,7 +99,7 @@ class MainNavShell extends StatelessWidget {
 
             // Elevated Floating Center Button (Floating in the Scoop)
             Positioned(
-              top: 0,
+              top: -14,
               child: _buildCenterFloatingActionButton(context),
             ),
           ],
@@ -147,9 +147,12 @@ class MainNavShell extends StatelessWidget {
                 key: semanticKey,
                 duration: const Duration(milliseconds: 200),
                 curve: Curves.easeInOutCubic,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                 decoration: BoxDecoration(
-                  color: isSelected ? AppColors.neoGreenSurface : Colors.transparent,
+                  color: isSelected
+                      ? AppColors.neoGreenSurface
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(16),
                   border: isSelected
                       ? Border.all(
@@ -190,50 +193,56 @@ class MainNavShell extends StatelessWidget {
     return Semantics(
       button: true,
       label: 'Top Up Cepat',
-      child: GestureDetector(
-        key: const Key('nav_fab'),
-        onTap: () {
-          QuickTopUpSheet.show(context);
-        },
-        child: Container(
-          width: 54,
-          height: 54,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: const LinearGradient(
-              colors: [
-                AppColors.neoGreenLight,
-                AppColors.neoGreen,
-                AppColors.neoGreenDark,
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+      child: Container(
+        width: 64,
+        height: 64,
+        decoration: const BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.neoGreenGlow,
+              blurRadius: 18,
+              spreadRadius: 2,
+              offset: Offset(0, 7),
             ),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.38),
-              width: 1.5,
+            BoxShadow(
+              color: Color(0x3D142900),
+              blurRadius: 12,
+              offset: Offset(0, 5),
             ),
-            boxShadow: [
-              // Signature Neo-Green Ambient Glow
-              const BoxShadow(
-                color: AppColors.neoGreenGlow,
-                blurRadius: 16,
-                spreadRadius: 1,
-                offset: Offset(0, 5),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const Key('nav_fab'),
+            customBorder: const CircleBorder(),
+            splashColor: AppColors.primaryNavy.withValues(alpha: 0.12),
+            highlightColor: AppColors.primaryNavy.withValues(alpha: 0.06),
+            onTap: () => QuickTopUpSheet.show(context),
+            child: Ink(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: const LinearGradient(
+                  colors: [
+                    AppColors.neoGreenLight,
+                    AppColors.neoGreen,
+                    AppColors.neoGreenDark,
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                border: Border.all(color: Colors.white, width: 3),
               ),
-              // Grounding Elevation Shadow
-              BoxShadow(
-                color: AppColors.primaryNavy.withValues(alpha: 0.14),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
+              child: const Center(
+                child: Icon(
+                  Icons.add_card_rounded,
+                  color: AppColors.neoGreenContrast,
+                  size: 30,
+                ),
               ),
-            ],
-          ),
-          child: const Center(
-            child: Icon(
-              Icons.qr_code_scanner_rounded,
-              color: AppColors.neoGreenContrast,
-              size: 26,
             ),
           ),
         ),

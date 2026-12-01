@@ -128,7 +128,7 @@ class ProductRepository {
       skuCode: skuCode,
       customerNumber: customerNumber,
     );
-    if (res.data == null) {
+    if (!res.success || res.data == null) {
       throw AppException(message: res.message ?? 'Data inquiry tidak ditemukan');
     }
     return res.data!;

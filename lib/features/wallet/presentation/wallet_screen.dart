@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/currency_formatter.dart';
@@ -9,6 +10,7 @@ import '../../../core/widgets/state_views.dart';
 import '../../auth/presentation/auth_notifier.dart';
 import '../../products/presentation/product_notifier.dart';
 import '../domain/wallet_entity.dart';
+import '../data/mock_wallet_store.dart';
 import 'wallet_notifier.dart';
 
 class WalletScreen extends ConsumerStatefulWidget {
@@ -29,7 +31,9 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
 
     final balanceDisplay = homeState.isBalanceHidden
         ? '••••••••'
-        : (homeState.data?.balanceDisplay ?? 'Rp 250.000');
+        : AppConfig.isMockupEnabled
+            ? MockWalletStore.instance.balanceDisplay
+            : (homeState.data?.balanceDisplay ?? 'Belum tersedia');
 
     final user = authState.user;
     final isAgent = user?.tier == 'agent' || user?.tier == 'agen';
@@ -105,26 +109,34 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
                             color: isAgent
                                 ? AppColors.warning.withValues(alpha: 0.25)
-                                : AppColors.accentEmerald.withValues(alpha: 0.25),
+                                : AppColors.accentEmerald
+                                    .withValues(alpha: 0.25),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                isAgent ? Icons.star_rounded : Icons.verified_user_rounded,
+                                isAgent
+                                    ? Icons.star_rounded
+                                    : Icons.verified_user_rounded,
                                 size: 13,
-                                color: isAgent ? AppColors.warning : AppColors.accentEmeraldLight,
+                                color: isAgent
+                                    ? AppColors.warning
+                                    : AppColors.accentEmeraldLight,
                               ),
                               const SizedBox(width: 5),
                               Text(
                                 isAgent ? 'Rekening Agen' : 'Rekening Utama',
                                 style: AppTypography.labelSmall.copyWith(
-                                  color: isAgent ? AppColors.warning : AppColors.accentEmeraldLight,
+                                  color: isAgent
+                                      ? AppColors.warning
+                                      : AppColors.accentEmeraldLight,
                                   fontWeight: FontWeight.bold,
                                   fontSize: 11,
                                 ),
@@ -138,12 +150,16 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(),
                           icon: Icon(
-                            homeState.isBalanceHidden ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+                            homeState.isBalanceHidden
+                                ? Icons.visibility_off_rounded
+                                : Icons.visibility_rounded,
                             color: Colors.white.withValues(alpha: 0.85),
                             size: 20,
                           ),
                           onPressed: () {
-                            ref.read(homeNotifierProvider.notifier).toggleBalanceVisibility();
+                            ref
+                                .read(homeNotifierProvider.notifier)
+                                .toggleBalanceVisibility();
                           },
                         ),
                       ],
@@ -210,7 +226,8 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                     ],
 
                     const SizedBox(height: 16),
-                    Divider(color: Colors.white.withValues(alpha: 0.15), height: 1),
+                    Divider(
+                        color: Colors.white.withValues(alpha: 0.15), height: 1),
                     const SizedBox(height: 14),
 
                     // Footer Kartu: Limit BI & Tombol Top Up Lebih Lebar/Tinggi (46px)
@@ -246,7 +263,8 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                           child: ElevatedButton.icon(
                             key: const Key('wallet_topup_button'),
                             onPressed: () => context.push('/topup'),
-                            icon: const Icon(Icons.add_circle_rounded, size: 18),
+                            icon:
+                                const Icon(Icons.add_circle_rounded, size: 18),
                             label: Text(
                               'Top Up',
                               style: AppTypography.labelLarge.copyWith(
@@ -259,7 +277,8 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                               backgroundColor: AppColors.accentEmerald,
                               foregroundColor: Colors.white,
                               elevation: 3,
-                              padding: const EdgeInsets.symmetric(horizontal: 22),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 22),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(13),
                               ),
@@ -413,10 +432,12 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                 children: [
                   Text(
                     'Riwayat Mutasi',
-                    style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.bold),
+                    style: AppTypography.titleLarge
+                        .copyWith(fontWeight: FontWeight.bold),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       color: const Color(0xFFF1F5F9),
                       borderRadius: BorderRadius.circular(8),
@@ -486,14 +507,16 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
               else if (filteredMutations.isEmpty)
                 const EmptyDataView(
                   title: 'Belum Ada Riwayat Mutasi',
-                  message: 'Seluruh mutasi debit dan kredit dompet Anda akan tercatat lengkap dan aman di sini.',
+                  message:
+                      'Seluruh mutasi debit dan kredit dompet Anda akan tercatat lengkap dan aman di sini.',
                 )
               else
                 ListView.separated(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: filteredMutations.length,
-                  separatorBuilder: (context, index) => const SizedBox(height: 10),
+                  separatorBuilder: (context, index) =>
+                      const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final item = filteredMutations[index];
                     return _buildMutationCard(item);
@@ -587,11 +610,15 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
         : (isRefund ? const Color(0xFF2563EB) : const Color(0xFFE11D48));
     final IconData icon = isCredit
         ? Icons.add_circle_outline_rounded
-        : (isRefund ? Icons.replay_rounded : Icons.remove_circle_outline_rounded);
+        : (isRefund
+            ? Icons.replay_rounded
+            : Icons.remove_circle_outline_rounded);
 
     final title = item.note?.isNotEmpty == true
         ? item.note!
-        : (isCredit ? 'Top Up Saldo' : (isRefund ? 'Pengembalian Dana' : 'Pembayaran Tagihan'));
+        : (isCredit
+            ? 'Top Up Saldo'
+            : (isRefund ? 'Pengembalian Dana' : 'Pembayaran Tagihan'));
 
     return Container(
       padding: const EdgeInsets.all(15),
@@ -643,11 +670,13 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                 ),
                 const SizedBox(height: 5),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF8FAFC),
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0xFFE2E8F0), width: 0.8),
+                    border:
+                        Border.all(color: const Color(0xFFE2E8F0), width: 0.8),
                   ),
                   child: Text(
                     'Sisa: ${CurrencyFormatter.clean(item.balanceAfterDisplay)}',
@@ -663,9 +692,12 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
           ),
           const SizedBox(width: 8),
           Text(
-            isCredit ? '+ ${CurrencyFormatter.clean(item.amountDisplay)}' : '- ${CurrencyFormatter.clean(item.amountDisplay)}',
+            isCredit
+                ? '+ ${CurrencyFormatter.clean(item.amountDisplay)}'
+                : '- ${CurrencyFormatter.clean(item.amountDisplay)}',
             style: AppTypography.labelLarge.copyWith(
-              color: isCredit ? const Color(0xFF059669) : const Color(0xFFE11D48),
+              color:
+                  isCredit ? const Color(0xFF059669) : const Color(0xFFE11D48),
               fontWeight: FontWeight.w800,
               fontSize: 13.5,
             ),

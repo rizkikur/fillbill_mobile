@@ -25,6 +25,11 @@ class StatusBadge extends StatelessWidget {
         text = AppColors.warning;
         label = 'Menunggu';
         break;
+      case 'unconfirmed':
+        bg = AppColors.warningBg;
+        text = AppColors.warning;
+        label = 'Belum terkonfirmasi';
+        break;
       case 'processing':
         bg = AppColors.infoBg;
         text = AppColors.info;
