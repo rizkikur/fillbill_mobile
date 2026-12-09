@@ -11,6 +11,9 @@ import 'package:google_fonts/google_fonts.dart';
 class _MemoryPreferenceStorage extends SecureStorageService {
   @override
   Future<void> setMockupEnabled(bool enabled) async {}
+
+  @override
+  Future<String?> getAuthToken() async => null;
 }
 
 void main() {

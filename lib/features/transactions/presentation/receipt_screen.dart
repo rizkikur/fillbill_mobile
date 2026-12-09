@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/config/app_config.dart';
+import '../../../core/config/mockup_provider.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -11,6 +12,9 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/custom_button.dart';
 import '../../../core/widgets/dashed_divider.dart';
 import '../../../core/widgets/status_badge.dart';
+import '../../favorites/domain/favorite_destination.dart';
+import '../../favorites/domain/favorite_service.dart';
+import '../../favorites/presentation/favorite_providers.dart';
 import '../../products/presentation/product_notifier.dart';
 import '../../promos/domain/promo_entity.dart';
 import '../../wallet/presentation/wallet_notifier.dart';
@@ -75,6 +79,8 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
   bool _isRetryPromptOpen = false;
   StreamSubscription<TransactionEntity>? _pollingSub;
   bool _isManualRefreshing = false;
+  bool _isSavingFavorite = false;
+  bool _savedFavoriteLocally = false;
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
 
@@ -362,11 +368,84 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
     });
   }
 
+  Future<void> _saveCurrentToFavorite(
+    int accountId,
+    FavoriteService service,
+    String? providerCode,
+  ) async {
+    if (_isSavingFavorite) return;
+    setState(() => _isSavingFavorite = true);
+
+    try {
+      await ref.read(favoriteRepositoryProvider).save(
+            service: service.code,
+            providerCode: providerCode,
+            customerNumber: service.cleanNumber(_currentTx.customerNumber),
+            label: null,
+          );
+      if (!mounted) return;
+      refreshFavorites(ref, accountId, service);
+      setState(() {
+        _isSavingFavorite = false;
+        _savedFavoriteLocally = true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nomor berhasil disimpan ke Favorit.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isSavingFavorite = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error is AppException ? error.message : 'Gagal menyimpan ke favorit.',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final sn = _currentTx.effectiveSerialNumber;
     final isPlnToken = _currentTx.isPlnToken;
     final hasSn = sn != '-';
+    final isMockup = ref.watch(mockupModeProvider);
+    final accountId = ref.watch(
+      authNotifierProvider.select((auth) => auth.user?.id),
+    );
+    final favService = _isSuccess
+        ? FavoriteService.fromTransaction(
+            categoryCode: _currentTx.productCategoryCode,
+            skuCode: _currentTx.skuCode,
+            productName: _currentTx.productName,
+          )
+        : null;
+    final favFeed = (!isMockup && accountId != null && favService != null)
+        ? ref.watch(favoriteFeedProvider((accountId, favService)))
+        : null;
+    final favItems = favFeed?.items ?? const <FavoriteDestination>[];
+    final cleanedCustomerNumber = favService?.cleanNumber(_currentTx.customerNumber) ?? '';
+    final isAlreadyFavorited = _savedFavoriteLocally ||
+        (favService != null &&
+            favItems.any(
+              (item) =>
+                  favService.cleanNumber(item.customerNumber) ==
+                  cleanedCustomerNumber,
+            ));
+    final inferredProvider = favService?.inferProviderCode(
+      skuCode: _currentTx.skuCode,
+      productName: _currentTx.productName,
+    );
+    final canSaveFavorite = _isSuccess &&
+        !isMockup &&
+        accountId != null &&
+        favService != null &&
+        favFeed != null &&
+        !favFeed.isLoading &&
+        !isAlreadyFavorited &&
+        favService.isValidNumber(cleanedCustomerNumber) &&
+        (favService.providers.isEmpty || inferredProvider != null);
 
     return Scaffold(
       backgroundColor: AppColors.bgLight,
@@ -557,6 +636,24 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
                     _showBluetoothPrinterDialog(context);
                   },
                 ),
+                if (canSaveFavorite) ...[
+                  const SizedBox(height: 12),
+                  CustomButton(
+                    text: _isSavingFavorite
+                        ? 'Menyimpan Favorit...'
+                        : 'Simpan ke Favorit',
+                    icon: Icons.star_outline_rounded,
+                    isOutlined: true,
+                    textColor: const Color(0xFFB45309),
+                    onPressed: _isSavingFavorite
+                        ? null
+                        : () => _saveCurrentToFavorite(
+                              accountId,
+                              favService,
+                              inferredProvider,
+                            ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextButton(
                   onPressed: () => context.go('/home'),

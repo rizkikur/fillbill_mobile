@@ -8,6 +8,7 @@ import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../core/utils/phone_input_formatter.dart';
 import '../../../core/widgets/custom_button.dart';
 import '../../../core/widgets/custom_text_field.dart';
 import '../../../core/widgets/dashed_divider.dart';
@@ -45,10 +46,15 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
 
   late Map<String, dynamic> _selectedWallet;
   String _verifiedCustomerName = '';
+  int? _verifiedInquiryId;
+  DateTime? _verifiedInquiryExpiry;
+  int? _verifiedInquiryFee;
+  String? _verifiedInquirySku;
   bool _isInquiring = false;
 
   List<Map<String, dynamic>> _denoms = [];
   ProductEntity? _openProduct;
+  List<ProductEntity>? _cachedEmoneyProducts;
   int _checkoutRevision = 0;
 
   Map<String, dynamic>? _selectedDenom;
@@ -57,17 +63,26 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
 
   final NumberFormat _thousandFormatter = NumberFormat('#,###', 'id_ID');
 
+  String get _cleanPhone =>
+      IndonesianPhoneDashInputFormatter.normalizeDigits(_phoneController.text);
+
+  void _setFormattedPhone(String raw) {
+    _phoneController.text = IndonesianPhoneDashInputFormatter.formatDisplay(raw);
+  }
+
+  void _resetPhoneInput() {
+    if (ref.read(mockupModeProvider)) {
+      _setFormattedPhone('081380312000');
+    } else {
+      _phoneController.clear();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _selectedWallet = _wallets[2]; // Default DANA
-    final isMockup = ref.read(mockupModeProvider);
-    if (isMockup) {
-      _phoneController.text = '081380312000';
-    } else {
-      _phoneController.clear();
-    }
-    _loadLiveEmoneyProducts();
+    _resetPhoneInput();
   }
 
   int get _parsedNominal {
@@ -91,14 +106,45 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
   void _invalidateCheckout() {
     _checkoutRevision++;
     _verifiedCustomerName = '';
+    _verifiedInquiryId = null;
+    _verifiedInquiryExpiry = null;
+    _verifiedInquiryFee = null;
+    _verifiedInquirySku = null;
     _isInquiring = false;
+  }
+
+  String? get _nominalErrorText {
+    final nominal = _parsedNominal;
+    if (nominal <= 0) return null;
+    final amountCents = nominal * 100;
+    final product = _checkoutProduct;
+    if (product != null) {
+      if (product.isOpenAmount) {
+        final min = product.minAmountCents ?? 0;
+        final max = product.maxAmountCents ?? 0;
+        if (amountCents < min) {
+          return 'Minimal top up ${CurrencyFormatter.formatCents(min)}';
+        }
+        if (max > 0 && amountCents > max) {
+          return 'Maksimal top up ${CurrencyFormatter.formatCents(max)}';
+        }
+        return null;
+      }
+      if (amountCents != product.baseAmountCents) {
+        return 'Pilih nominal yang tersedia';
+      }
+      return null;
+    }
+    if (_openProduct == null && _denoms.isNotEmpty) {
+      return 'Pilih nominal yang tersedia';
+    }
+    return null;
   }
 
   void _onNominalChanged(String text) {
     final rawDigits = text.replaceAll(RegExp(r'[^0-9]'), '');
     if (rawDigits.isEmpty) {
       setState(() {
-        _invalidateCheckout();
         _selectedDenom = null;
       });
       return;
@@ -123,7 +169,6 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
     }
 
     setState(() {
-      _invalidateCheckout();
       _selectedDenom = match;
     });
   }
@@ -132,7 +177,6 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
     final amount = denom['amount'] as int;
     final formatted = _thousandFormatter.format(amount);
     setState(() {
-      _invalidateCheckout();
       _selectedDenom = denom;
       _nominalController.value = TextEditingValue(
         text: formatted,
@@ -141,7 +185,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
     });
   }
 
-  Future<void> _loadLiveEmoneyProducts() async {
+  Future<void> _loadLiveEmoneyProducts({bool forceRefresh = false}) async {
     final request = ++_activeRequestId;
     final brand = _selectedWallet['providerCode'] as String;
     final demo = ref.read(mockupModeProvider);
@@ -154,19 +198,34 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
       _nominalController.clear();
     });
 
+    final List<ProductEntity> allProducts;
+    if (demo) {
+      allProducts = [
+        ProductEntity.fromJson({
+          'sku_code': "${_selectedWallet['code']}OPEN",
+          'name': _selectedWallet['name'],
+          'open_amount': true,
+          'min_amount': 1000000,
+          'max_amount': 1000000000,
+          'admin_fee': 100000,
+        }),
+      ];
+    } else if (!forceRefresh && _cachedEmoneyProducts != null) {
+      allProducts = _cachedEmoneyProducts!;
+    } else {
+      final fetched = await ref.read(productRepositoryProvider).getProducts(
+        category: 'emoney',
+        type: 'prepaid',
+      );
+      if (fetched.isNotEmpty) {
+        _cachedEmoneyProducts = fetched;
+      }
+      allProducts = fetched;
+    }
+
     final products = demo
-        ? [ProductEntity.fromJson({
-            'sku_code': "${_selectedWallet['code']}OPEN",
-            'name': _selectedWallet['name'],
-            'open_amount': true,
-            'min_amount': 1000000,
-            'max_amount': 1000000000,
-            'admin_fee': 100000,
-          })]
-        : (await ref.read(productRepositoryProvider).getProducts(
-            category: 'emoney',
-            type: 'prepaid',
-          )).where((p) {
+        ? allProducts
+        : allProducts.where((p) {
             final operator = p.operatorCode?.trim().toLowerCase();
             final wallet = switch (operator) {
               'dnap' => 'dana',
@@ -209,48 +268,138 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
     });
   }
 
-  void _continueToNominal() {
-    if (_phoneController.text.trim().length < 10) return;
+  ProductEntity? get _inquiryProductForPhone =>
+      _openProduct ?? (_denoms.isNotEmpty ? _denoms.first['product'] as ProductEntity? : null);
+
+  Future<bool> _performPhoneInquiry(ProductEntity product, String phone, int revision) async {
+    final demo = ref.read(mockupModeProvider);
+    if (demo && phone == '081380312001') {
+      throw const AppException(message: 'Nomor akun demo tidak terdaftar.');
+    }
+    final data = demo
+        ? {
+            'id': 999,
+            'customer_name': 'Pelanggan Demo',
+            'customer_number': phone,
+            'status': 'success',
+            'admin_fee': product.adminFeeCents,
+          }
+        : await ref.read(productRepositoryProvider).inquireProduct(
+            skuCode: product.skuCode,
+            customerNumber: phone,
+          );
+    if (!mounted || revision != _checkoutRevision) return false;
+    final name = data['customer_name']?.toString().trim() ?? '';
+    final id = data['id'];
+    final expiry = DateTime.tryParse(data['expires_at']?.toString() ?? '');
+    final inquiryProduct = data['product'];
+    final quotedFee = data['admin_fee'];
+    if (id is! int ||
+        id <= 0 ||
+        name.isEmpty ||
+        data['customer_number'] != phone ||
+        data['status'] != 'success' ||
+        (inquiryProduct is Map && inquiryProduct['sku_code'] != product.skuCode) ||
+        (product.isOpenAmount && (quotedFee is! int || quotedFee < 0)) ||
+        (!demo && expiry == null)) {
+      throw const AppException(message: 'Hasil pengecekan akun tidak valid. Coba lagi.');
+    }
     setState(() {
-      _invalidateCheckout();
-      _currentStep = 2;
+      _verifiedCustomerName = name;
+      _verifiedInquiryId = id;
+      _verifiedInquiryExpiry = expiry;
+      _verifiedInquiryFee = quotedFee is int ? quotedFee : product.adminFeeCents;
+      _verifiedInquirySku = product.skuCode;
     });
+    return true;
+  }
+
+  Future<void> _continueToNominal() async {
+    final phone = _cleanPhone;
+    if (phone.length < 10 || _isInquiring) return;
+    final product = _inquiryProductForPhone;
+    if (product == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Produk e-wallet sedang dimuat atau belum tersedia.')),
+      );
+      return;
+    }
+
+    final revision = ++_checkoutRevision;
+    setState(() {
+      _verifiedCustomerName = '';
+      _verifiedInquiryId = null;
+      _verifiedInquiryExpiry = null;
+      _verifiedInquiryFee = null;
+      _verifiedInquirySku = null;
+      _isInquiring = true;
+    });
+
+    try {
+      final ok = await _performPhoneInquiry(product, phone, revision);
+      if (!ok || !mounted || revision != _checkoutRevision) return;
+      setState(() => _currentStep = 2);
+    } catch (error) {
+      if (!mounted || revision != _checkoutRevision) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error is AppException ? error.message : 'Nomor akun belum dapat diperiksa.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted && revision == _checkoutRevision) {
+        setState(() => _isInquiring = false);
+      }
+    }
   }
 
   Future<void> _verifyAndConfirm() async {
     final product = _checkoutProduct;
     if (product == null || !_isNominalValid || _isInquiring) return;
-    final phone = _phoneController.text.trim();
+    final phone = _cleanPhone;
     final amount = _parsedNominal * 100;
-    final revision = ++_checkoutRevision;
     final demo = ref.read(mockupModeProvider);
+    final hasFreshInquiry = _verifiedInquiryId != null &&
+        _verifiedInquirySku == product.skuCode &&
+        (demo ||
+            (_verifiedInquiryExpiry != null &&
+                _verifiedInquiryExpiry!.isAfter(DateTime.now())));
+
+    if (hasFreshInquiry) {
+      final total = product.isOpenAmount
+          ? amount + (_verifiedInquiryFee ?? product.adminFeeCents)
+          : product.sellPriceCents;
+      _showMandiriConfirmationSheet(
+        product,
+        phone,
+        amount,
+        total,
+        _verifiedInquiryId!,
+        _verifiedInquiryExpiry,
+        _checkoutRevision,
+      );
+      return;
+    }
+
+    final revision = ++_checkoutRevision;
     setState(() => _isInquiring = true);
     try {
-      if (demo && phone == '081380312001') {
-        throw const AppException(message: 'Nomor akun demo tidak terdaftar.');
-      }
-      final data = demo
-          ? {'id': 999, 'customer_name': 'Pelanggan Demo', 'customer_number': phone, 'status': 'success', 'admin_fee': product.adminFeeCents}
-          : await ref.read(productRepositoryProvider).inquireProduct(
-              skuCode: product.skuCode,
-              customerNumber: phone,
-            );
-      if (!mounted || revision != _checkoutRevision) return;
-      final name = data['customer_name']?.toString().trim() ?? '';
-      final id = data['id'];
-      final expiry = DateTime.tryParse(data['expires_at']?.toString() ?? '');
-      final inquiryProduct = data['product'];
-      final quotedFee = data['admin_fee'];
-      if (id is! int || id <= 0 || name.isEmpty ||
-          data['customer_number'] != phone || data['status'] != 'success' ||
-          (inquiryProduct is Map && inquiryProduct['sku_code'] != product.skuCode) ||
-          (product.isOpenAmount && (quotedFee is! int || quotedFee < 0)) ||
-          (!demo && expiry == null)) {
-        throw const AppException(message: 'Hasil pengecekan akun tidak valid. Coba lagi.');
-      }
-      final total = product.isOpenAmount ? amount + (quotedFee as int) : product.sellPriceCents;
-      setState(() => _verifiedCustomerName = name);
-      _showMandiriConfirmationSheet(product, phone, amount, total, id, expiry, revision);
+      final ok = await _performPhoneInquiry(product, phone, revision);
+      if (!ok || !mounted || revision != _checkoutRevision) return;
+      final total = product.isOpenAmount
+          ? amount + (_verifiedInquiryFee ?? product.adminFeeCents)
+          : product.sellPriceCents;
+      _showMandiriConfirmationSheet(
+        product,
+        phone,
+        amount,
+        total,
+        _verifiedInquiryId!,
+        _verifiedInquiryExpiry,
+        revision,
+      );
     } catch (error) {
       if (!mounted || revision != _checkoutRevision) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -558,10 +707,14 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
   Widget build(BuildContext context) {
     ref.listen<bool>(mockupModeProvider, (_, demo) {
       setState(() {
-        _phoneController.text = demo ? '081380312000' : '';
+        _cachedEmoneyProducts = null;
+        if (demo) {
+          _setFormattedPhone('081380312000');
+        } else {
+          _phoneController.clear();
+        }
         _currentStep = 0;
       });
-      _loadLiveEmoneyProducts();
     });
 
     return Scaffold(
@@ -577,6 +730,9 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                   setState(() {
                     _invalidateCheckout();
                     _currentStep--;
+                    if (_currentStep == 0) {
+                      _resetPhoneInput();
+                    }
                   });
                 },
               )
@@ -653,6 +809,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                           setState(() {
                             _selectedWallet = wallet;
                             _currentStep = 1; // Pindah ke form input nomor
+                            _resetPhoneInput();
                           });
                           _loadLiveEmoneyProducts();
                         },
@@ -701,17 +858,18 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
             for (final wallet in _wallets)
               wallet['providerCode'] as String: wallet['name'] as String,
           },
-          onSelected: (providerCode, customerNumber) {
+          onSelected: (providerCode, customerNumber) async {
             final wallet = _wallets.firstWhere(
               (wallet) => wallet['providerCode'] == providerCode,
             );
             setState(() {
               _selectedWallet = wallet;
-              _phoneController.text = customerNumber;
+              _setFormattedPhone(customerNumber);
               _invalidateCheckout();
-              _currentStep = 1;
             });
-            _loadLiveEmoneyProducts();
+            await _loadLiveEmoneyProducts();
+            if (!mounted) return;
+            await _continueToNominal();
           },
         ),
         const SliverToBoxAdapter(child: SizedBox(height: 32)),
@@ -783,8 +941,11 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                       const SizedBox(height: 8),
                       CustomTextField(
                         controller: _phoneController,
-                        hint: 'Contoh: 0812 3456 7890',
+                        hint: 'Contoh: 0812-3456-7890',
                         keyboardType: TextInputType.phone,
+                        inputFormatters: const [
+                          IndonesianPhoneDashInputFormatter(maxDigits: 14),
+                        ],
                         prefix: const Icon(Icons.phone_android_rounded, color: AppColors.textSecondary),
                         onChanged: (_) => setState(_invalidateCheckout),
                         suffix: Row(
@@ -796,14 +957,14 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                                 tooltip: 'No. Demo M-Link',
                                 onPressed: () {
                                   setState(() {
-                                    _phoneController.text = '081380312000';
+                                    _setFormattedPhone('081380312000');
                                   });
                                 },
                               ),
                             ContactPhoneButton(
                               onPhoneSelected: (phone) {
                                 setState(() {
-                                  _phoneController.text = phone;
+                                  _setFormattedPhone(phone);
                                   _invalidateCheckout();
                                 });
                               },
@@ -830,10 +991,10 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                   child: CustomButton(
                     text: 'Lanjutkan',
                     isLoading: _isInquiring,
-                    backgroundColor: _phoneController.text.trim().length >= 10
+                    backgroundColor: _cleanPhone.length >= 10
                         ? AppColors.primaryNavy
                         : const Color(0xFFCBD5E1),
-                    onPressed: _phoneController.text.trim().length >= 10 && !_isInquiring
+                    onPressed: _cleanPhone.length >= 10 && !_isInquiring
                         ? _continueToNominal
                         : null,
                   ),
@@ -850,8 +1011,6 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
   // STEP 2: Input Nominal & Pilihan Cepat
   // ─────────────────────────────────────────────────────────────────────────
   Widget _buildStep2NominalView() {
-    final nominal = _parsedNominal;
-
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
@@ -932,95 +1091,115 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
 
           const SizedBox(height: 20),
 
-          // Input Nominal Manual
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Nominal Top Up', style: AppTypography.titleSmall),
+          // Input Nominal Manual (Stitch Style — single clean container + inline validation)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Nominal Top Up', style: AppTypography.titleSmall),
+                  if (_verifiedInquiryFee != null || _checkoutProduct != null)
                     Text(
-                      'Min. Rp 10.000',
-                      style: AppTypography.bodySmall.copyWith(fontSize: 11, color: AppColors.textSecondary),
+                      'Admin ${CurrencyFormatter.formatCents(_verifiedInquiryFee ?? _checkoutProduct!.adminFeeCents)}',
+                      style: AppTypography.bodySmall.copyWith(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Container(
+                constraints: const BoxConstraints(minHeight: 58),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: _nominalErrorText != null
+                        ? AppColors.error
+                        : (_isNominalValid
+                            ? const Color(0xFF0F766E)
+                            : const Color(0xFFCBD5E1)),
+                    width: (_nominalErrorText != null || _isNominalValid) ? 2 : 1.2,
+                  ),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                child: Row(
+                  children: [
+                    Text(
+                      'Rp',
+                      style: AppTypography.titleLarge.copyWith(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _nominalController,
+                        keyboardType: TextInputType.number,
+                        readOnly: _openProduct == null,
+                        onChanged: _onNominalChanged,
+                        style: AppTypography.titleLarge.copyWith(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                        decoration: InputDecoration(
+                          hintText: '0',
+                          hintStyle: TextStyle(
+                            color: Colors.grey.shade400,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          filled: false,
+                          fillColor: Colors.transparent,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          errorBorder: InputBorder.none,
+                          focusedErrorBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                        ),
+                      ),
+                    ),
+                    if (_nominalController.text.isNotEmpty)
+                      IconButton(
+                        icon: const Icon(Icons.cancel_rounded, size: 18, color: AppColors.textTertiary),
+                        onPressed: () {
+                          _nominalController.clear();
+                          setState(() {
+                            _selectedDenom = null;
+                          });
+                        },
+                      ),
+                  ],
+                ),
+              ),
+              if (_nominalErrorText != null) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(Icons.error_outline_rounded, size: 15, color: AppColors.error),
+                    const SizedBox(width: 6),
+                    Text(
+                      _nominalErrorText!,
+                      style: AppTypography.bodySmall.copyWith(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.error,
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-
-                // Box Input Rupiah
-                Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: nominal > 0 && !_isNominalValid
-                          ? AppColors.error
-                          : (_isNominalValid ? AppColors.accentEmerald : AppColors.borderLight),
-                      width: _isNominalValid ? 1.5 : 1.0,
-                    ),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                  child: Row(
-                    children: [
-                      Text(
-                        'Rp',
-                        style: AppTypography.titleLarge.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primaryNavy,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: _nominalController,
-                          keyboardType: TextInputType.number,
-                          readOnly: _openProduct == null,
-                          onChanged: _onNominalChanged,
-                          style: AppTypography.titleLarge.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
-                            letterSpacing: 0.5,
-                          ),
-                          decoration: InputDecoration(
-                            hintText: '0',
-                            hintStyle: TextStyle(
-                              color: Colors.grey.shade400,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            border: InputBorder.none,
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                          ),
-                        ),
-                      ),
-                      if (_nominalController.text.isNotEmpty)
-                        IconButton(
-                          icon: const Icon(Icons.cancel_rounded, size: 18, color: AppColors.textTertiary),
-                          onPressed: () {
-                            _nominalController.clear();
-                            setState(() {
-                              _invalidateCheckout();
-                              _selectedDenom = null;
-                            });
-                          },
-                        ),
-                    ],
-                  ),
-                ),
-
-                if (_openProduct case final open?)
-                  Text('Nominal: ${CurrencyFormatter.formatCents(open.minAmountCents ?? 0)}'
-                       '?${CurrencyFormatter.formatCents(open.maxAmountCents ?? 0)}'),
               ],
-            ),
+            ],
           ),
 
           const SizedBox(height: 20),
@@ -1042,7 +1221,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
 
           if (!_isLoadingProducts && _denoms.isEmpty && _openProduct == null)
             TextButton(
-              onPressed: _loadLiveEmoneyProducts,
+              onPressed: () => _loadLiveEmoneyProducts(forceRefresh: true),
               child: const Text('Produk belum tersedia. Muat ulang'),
             ),
           GridView.builder(

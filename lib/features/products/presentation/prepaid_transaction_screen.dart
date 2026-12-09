@@ -6,6 +6,7 @@ import '../../../core/config/mockup_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/operator_detector.dart';
+import '../../../core/utils/phone_input_formatter.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/custom_bottom_sheet.dart';
 import '../../../core/widgets/custom_button.dart';
@@ -14,6 +15,8 @@ import '../../../core/widgets/dashed_divider.dart';
 import '../../../core/widgets/skeleton_loader.dart';
 import 'package:go_router/go_router.dart';
 import '../domain/product_entity.dart';
+import '../../favorites/domain/favorite_service.dart';
+import '../../favorites/presentation/quick_favorite_chips_row.dart';
 import '../../promos/domain/promo_entity.dart';
 import '../../promos/presentation/widgets/promo_checkout_section.dart';
 import '../../transactions/domain/transaction_entity.dart';
@@ -37,14 +40,22 @@ class PrepaidTransactionScreen extends ConsumerStatefulWidget {
 class _PrepaidTransactionScreenState extends ConsumerState<PrepaidTransactionScreen> {
   final TextEditingController _phoneController = TextEditingController();
 
+  String get _cleanPhone =>
+      IndonesianPhoneDashInputFormatter.normalizeDigits(_phoneController.text);
+
+  void _setFormattedPhone(String raw) {
+    final clean = IndonesianPhoneDashInputFormatter.normalizeDigits(raw);
+    _phoneController.text = IndonesianPhoneDashInputFormatter.formatDisplay(clean);
+    ref.read(prepaidNotifierProvider.notifier).setPhoneNumber(clean);
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final isMockup = ref.read(mockupModeProvider);
       if (isMockup) {
-        _phoneController.text = '081234567890';
-        ref.read(prepaidNotifierProvider.notifier).setPhoneNumber('081234567890');
+        _setFormattedPhone('081234567890');
       } else {
         _phoneController.clear();
         ref.read(prepaidNotifierProvider.notifier).reset();
@@ -196,8 +207,12 @@ class _PrepaidTransactionScreenState extends ConsumerState<PrepaidTransactionScr
       final category = ref.read(prepaidNotifierProvider).activeTab;
       notifier.reset();
       notifier.setActiveTab(category);
-      _phoneController.text = next ? '081234567890' : '';
-      notifier.setPhoneNumber(_phoneController.text);
+      if (next) {
+        _setFormattedPhone('081234567890');
+      } else {
+        _phoneController.clear();
+        notifier.setPhoneNumber('');
+      }
     });
 
     final state = ref.watch(prepaidNotifierProvider);
@@ -259,7 +274,7 @@ class _PrepaidTransactionScreenState extends ConsumerState<PrepaidTransactionScr
                   const SizedBox(height: 8),
                   CustomTextField(
                     controller: _phoneController,
-                    hint: 'Contoh: 0812 3456 7890',
+                    hint: 'Contoh: 0812-3456-7890',
                     style: AppTypography.titleLarge.copyWith(
                       fontSize: 18,
                       fontWeight: FontWeight.w600,
@@ -270,24 +285,22 @@ class _PrepaidTransactionScreenState extends ConsumerState<PrepaidTransactionScr
                       color: AppColors.textTertiary,
                     ),
                     keyboardType: TextInputType.phone,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(14),
+                    inputFormatters: const [
+                      IndonesianPhoneDashInputFormatter(maxDigits: 14),
                     ],
                     prefix: const Icon(Icons.phone_android, color: AppColors.textSecondary, size: 24),
                     suffix: ContactPhoneButton(
-                      onPhoneSelected: (phone) {
-                        _phoneController.text = phone;
-                        ref.read(prepaidNotifierProvider.notifier).setPhoneNumber(phone);
-                      },
+                      onPhoneSelected: _setFormattedPhone,
                     ),
                     onChanged: (value) {
-                      ref.read(prepaidNotifierProvider.notifier).setPhoneNumber(value);
+                      ref.read(prepaidNotifierProvider.notifier).setPhoneNumber(
+                            IndonesianPhoneDashInputFormatter.normalizeDigits(value),
+                          );
                     },
                   ),
                   Builder(
                     builder: (context) {
-                      final phone = _phoneController.text.trim();
+                      final phone = _cleanPhone;
                       final validationMsg = _getValidationMessage(phone, state.operatorInfo);
                       final isComplete = _isPhoneValid(phone, state.operatorInfo);
 
@@ -337,7 +350,17 @@ class _PrepaidTransactionScreenState extends ConsumerState<PrepaidTransactionScr
               ),
             ),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
+
+            QuickFavoriteChipsRow(
+              service: state.activeTab == 'paket_data'
+                  ? FavoriteService.data
+                  : FavoriteService.pulsa,
+              currentNumber: _cleanPhone,
+              onSelected: _setFormattedPhone,
+            ),
+
+            const SizedBox(height: 16),
 
             // Tab Pilihan: Pulsa vs Paket Data
             Container(
@@ -454,7 +477,7 @@ class _PrepaidTransactionScreenState extends ConsumerState<PrepaidTransactionScr
                       color: Colors.transparent,
                       child: InkWell(
                         onTap: () {
-                          final phone = _phoneController.text.trim();
+                          final phone = _cleanPhone;
                           if (!_isPhoneValid(phone, state.operatorInfo)) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
@@ -569,7 +592,7 @@ class _PrepaidTransactionScreenState extends ConsumerState<PrepaidTransactionScr
                       color: Colors.transparent,
                       child: InkWell(
                         onTap: () {
-                          final phone = _phoneController.text.trim();
+                          final phone = _cleanPhone;
                           if (!_isPhoneValid(phone, state.operatorInfo)) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
@@ -737,7 +760,7 @@ class _PrepaidTransactionScreenState extends ConsumerState<PrepaidTransactionScr
                   backgroundColor: AppColors.primaryNavy,
                   onPressed: () {
                     Navigator.of(context).pop();
-                    final phone = _phoneController.text.trim();
+                    final phone = _cleanPhone;
                     if (!_isPhoneValid(phone, ref.read(prepaidNotifierProvider).operatorInfo)) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(

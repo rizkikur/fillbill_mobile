@@ -20,4 +20,4 @@ The primary landing hub of FillBill Mobile upon successful authentication.
 - The service shortcuts use a four-column grid for quick scanning across the main PPOB categories.
 - Live mode does not display a demo balance while dashboard data is unavailable; demo mode reads the local wallet fixture.
 - Pending bill payments and pending top-ups appear as separate recovery cards above the balance.
-- Inbox samples are shown in Debug demo mode. In live mode, the inbox shows availability information and points users to transaction history or checkout for payment status and eligible promotions.
+- Inbox samples are shown in Debug demo mode. In live mode, `NotificationsScreen` uses `notificationFeedProvider` (`NotificationLocalStore` + incremental `GET /api/v1/notifications?after_id=...` sync), showing cached notifications/messages immediately with pull-to-refresh and read-state sync, or `EmptyDataView` when no live items exist.

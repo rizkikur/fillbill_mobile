@@ -31,6 +31,7 @@ class PromoFilter {
 final activePromosProvider =
     FutureProvider.autoDispose.family<List<PromoEntity>, PromoFilter>((ref, filter) async {
   ref.watch(mockupModeProvider);
+  ref.keepAlive();
   final repo = ref.watch(promoRepositoryProvider);
   return repo.getPromos(
     type: filter.type,

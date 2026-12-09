@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import '../../../core/config/mockup_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../auth/presentation/auth_notifier.dart';
+import '../../notifications/domain/app_notification.dart';
+import '../../notifications/presentation/notification_notifier.dart';
 
 class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
@@ -131,9 +135,17 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
   @override
   Widget build(BuildContext context) {
     final isDemo = ref.watch(mockupModeProvider);
+    final accountId = isDemo
+        ? null
+        : ref.watch(authNotifierProvider.select((auth) => auth.user?.id));
+    final feedState = !isDemo && accountId != null
+        ? ref.watch(notificationFeedProvider(accountId))
+        : const NotificationFeedState();
     final unreadCount = isDemo
         ? _notifications.where((n) => n['isRead'] == false).length
-        : 0;
+        : feedState.unreadNotificationCount;
+    final messageBadgeCount =
+        isDemo ? _promos.length : feedState.unreadMessageCount;
 
     return Scaffold(
       backgroundColor: AppColors.bgLight,
@@ -151,7 +163,15 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
         actions: [
           if (_activeTabIndex == 0 && unreadCount > 0)
             TextButton(
-              onPressed: _markAllAsRead,
+              onPressed: isDemo
+                  ? _markAllAsRead
+                  : () {
+                      if (accountId != null) {
+                        ref
+                            .read(notificationFeedProvider(accountId).notifier)
+                            .markAllAsRead();
+                      }
+                    },
               child: Text(
                 'Tandai Dibaca',
                 style: AppTypography.labelMedium.copyWith(
@@ -194,7 +214,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
                   text: unreadCount > 0 ? 'Notifikasi ($unreadCount)' : 'Notifikasi',
                 ),
                 Tab(
-                  text: isDemo ? 'Pesan (${_promos.length})' : 'Pesan',
+                  text: messageBadgeCount > 0
+                      ? 'Pesan ($messageBadgeCount)'
+                      : 'Pesan',
                 ),
               ],
             ),
@@ -206,20 +228,212 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with 
               controller: _tabController,
               children: isDemo
                   ? [_buildNotificationsList(), _buildPromosList()]
-                  : const [
-                      EmptyDataView(
-                        title: 'Notifikasi transaksi belum tersedia',
-                        message: 'Cek status pembayaran di menu Riwayat.',
-                        icon: Icons.notifications_off_outlined,
+                  : [
+                      _buildLiveNotificationTab(
+                        accountId: accountId,
+                        items: feedState.notifications,
+                        isLoading: feedState.isLoading,
+                        emptyView: const EmptyDataView(
+                          title: 'Notifikasi transaksi belum tersedia',
+                          message: 'Cek status pembayaran di menu Riwayat.',
+                          icon: Icons.notifications_off_outlined,
+                        ),
                       ),
-                      EmptyDataView(
-                        title: 'Kotak masuk pesan belum tersedia',
-                        message: 'Promo yang berlaku bisa dicek saat checkout.',
+                      _buildLiveNotificationTab(
+                        accountId: accountId,
+                        items: feedState.messages,
+                        isLoading: feedState.isLoading,
+                        emptyView: const EmptyDataView(
+                          title: 'Kotak masuk pesan belum tersedia',
+                          message: 'Promo yang berlaku bisa dicek saat checkout.',
+                        ),
                       ),
                     ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  String _formatTimestamp(DateTime? dt) {
+    if (dt == null) return '';
+    final diff = DateTime.now().difference(dt);
+    if (diff.inMinutes < 1) return 'Baru saja';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} mnt lalu';
+    if (diff.inHours < 24) return '${diff.inHours} jam lalu';
+    return DateFormat('dd MMM, HH:mm', 'id_ID').format(dt.toLocal());
+  }
+
+  Widget _buildLiveNotificationTab({
+    required int? accountId,
+    required List<AppNotification> items,
+    required bool isLoading,
+    required Widget emptyView,
+  }) {
+    if (isLoading && items.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (items.isEmpty) {
+      return emptyView;
+    }
+
+    return RefreshIndicator(
+      onRefresh: () async {
+        if (accountId != null) {
+          await ref
+              .read(notificationFeedProvider(accountId).notifier)
+              .sync(forceFull: true);
+        }
+      },
+      child: ListView.separated(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        itemCount: items.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        itemBuilder: (context, index) {
+          final item = items[index];
+          return _buildNotificationCard(
+            title: item.title,
+            body: item.body,
+            time: _formatTimestamp(item.createdAt),
+            type: item.type,
+            isRead: item.isRead,
+            onTap: () {
+              if (!item.isRead && accountId != null) {
+                ref
+                    .read(notificationFeedProvider(accountId).notifier)
+                    .markAsRead(item.id);
+              }
+              final route = item.meta['target_route']?.toString();
+              if (route != null && route.isNotEmpty) {
+                context.go(route);
+              } else if (item.type == 'transaction') {
+                context.go('/transactions');
+              } else if (item.type == 'topup') {
+                context.go('/wallet');
+              }
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildNotificationCard({
+    required String title,
+    required String body,
+    required String time,
+    required String type,
+    required bool isRead,
+    required VoidCallback onTap,
+  }) {
+    IconData icon;
+    Color iconBg;
+    Color iconColor;
+
+    if (type == 'transaction') {
+      icon = Icons.check_circle_outline_rounded;
+      iconBg = AppColors.accentMint;
+      iconColor = AppColors.accentEmeraldDark;
+    } else if (type == 'topup') {
+      icon = Icons.account_balance_wallet_outlined;
+      iconBg = Colors.blue.shade50;
+      iconColor = Colors.blue.shade700;
+    } else if (type == 'promo') {
+      icon = Icons.local_offer_outlined;
+      iconBg = Colors.amber.shade50;
+      iconColor = Colors.amber.shade800;
+    } else {
+      icon = Icons.notifications_none_rounded;
+      iconBg = Colors.purple.shade50;
+      iconColor = Colors.purple.shade700;
+    }
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: isRead ? AppColors.surfaceWhite : const Color(0xFFF0FDF4),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isRead
+                ? AppColors.borderLight
+                : AppColors.accentEmerald.withValues(alpha: 0.35),
+            width: isRead ? 1 : 1.5,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.03),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              height: 40,
+              width: 40,
+              decoration: BoxDecoration(
+                color: iconBg,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, color: iconColor, size: 20),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: AppTypography.titleMedium.copyWith(
+                            fontWeight: isRead ? FontWeight.w600 : FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (time.isNotEmpty)
+                        Text(
+                          time,
+                          style: AppTypography.bodySmall.copyWith(
+                            color: AppColors.textSecondary,
+                            fontSize: 11,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    body,
+                    style: AppTypography.bodySmall.copyWith(
+                      color: AppColors.textSecondary,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (!isRead) ...[
+              const SizedBox(width: 8),
+              Container(
+                width: 8,
+                height: 8,
+                margin: const EdgeInsets.only(top: 6),
+                decoration: BoxDecoration(
+                  color: AppColors.accentEmerald,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

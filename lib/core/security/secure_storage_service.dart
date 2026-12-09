@@ -108,6 +108,21 @@ class SecureStorageService {
     return _storage.delete(key: 'pending_payment_v1_$scope');
   }
 
+  Future<String?> readNotificationsCache(int accountId) {
+    return _storage.read(key: 'notifications_cache_v1_$accountId');
+  }
+
+  Future<void> saveNotificationsCache(int accountId, String value) {
+    return _storage.write(
+      key: 'notifications_cache_v1_$accountId',
+      value: value,
+    );
+  }
+
+  Future<void> clearNotificationsCache(int accountId) {
+    return _storage.delete(key: 'notifications_cache_v1_$accountId');
+  }
+
   Future<void> clearAll() async {
     await _storage.deleteAll();
   }

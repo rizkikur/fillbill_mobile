@@ -14,6 +14,7 @@ final favoriteFeedProvider = StateNotifierProvider.autoDispose
       ref,
       scope,
     ) {
+      ref.keepAlive();
       return FavoriteFeed(ref.watch(favoriteRepositoryProvider), scope.$2);
     });
 
