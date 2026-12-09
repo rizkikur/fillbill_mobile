@@ -140,12 +140,13 @@ void main() {
         },
       ),
     );
+    final catalog = _Catalog();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           dioClientProvider.overrideWithValue(client),
           secureStorageProvider.overrideWithValue(storage),
-          productRepositoryProvider.overrideWithValue(_Catalog()),
+          productRepositoryProvider.overrideWithValue(catalog),
         ],
         child: const MaterialApp(home: EmoneyTransactionScreen()),
       ),
@@ -160,24 +161,14 @@ void main() {
     expect(find.text('Tujuan 1'), findsOneWidget);
     expect(requestedPages, [1]);
 
-    final verticalList = find.byWidgetPredicate(
-      (widget) =>
-          widget is Scrollable && widget.axisDirection == AxisDirection.down,
-    );
-    final secondPageFavorite = find.text('Tujuan 21');
-    await tester.scrollUntilVisible(
-      secondPageFavorite,
-      300,
-      scrollable: verticalList,
-    );
+    await tester.tap(find.text('Tujuan 1'));
+    await tester.pump();
+    await _pumpUntil(tester, () => catalog.responses.isNotEmpty);
+    catalog.responses.last.complete(_inquiry('08190000001'));
     await tester.pumpAndSettle();
-    expect(requestedPages, [1, 2]);
-    await tester.tap(secondPageFavorite);
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller?.text,
-      '08190000021',
-    );
+    expect(find.text('Nominal Top Up'), findsWidgets);
+    expect(find.text('Pelanggan Terverifikasi'), findsOneWidget);
+    expect(find.textContaining('0819-0000-001'), findsOneWidget);
   });
 
   testWidgets('E-Wallet phone form remains usable above the keyboard', (
@@ -253,6 +244,24 @@ void main() {
                 'success': true,
                 'data': {'id': 42},
               };
+            } else if (request.path == '/transactions') {
+              response = {
+                'success': true,
+                'data': [
+                  {
+                    'id': 88,
+                    'sku_code': 'DNAP25',
+                    'product_name': 'DANA 25K',
+                    'product_category_code': 'emoney',
+                    'customer_number': '081900000003',
+                    'amount_cents': 2500000,
+                    'amount_display': 'Rp 25.000',
+                    'sell_price_cents': 2600000,
+                    'sell_price_display': 'Rp 26.000',
+                    'status': 'success',
+                  },
+                ],
+              };
             } else {
               expect(
                 request.headers['Authorization'],
@@ -261,11 +270,10 @@ void main() {
               if (request.method == 'GET') {
                 expect(request.path, '/favorites');
                 expect(request.queryParameters['service'], 'emoney');
-                final page = request.queryParameters['page'] as int;
                 response = {
                   'success': true,
-                  'data': [rows[page - 1]],
-                  'meta': {'last_page': rows.length},
+                  'data': rows,
+                  'meta': {'last_page': 1},
                 };
               } else {
                 mutations.add('${request.method} ${request.path}');
@@ -307,12 +315,13 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
+      final catalog = _Catalog();
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             dioClientProvider.overrideWithValue(client),
             secureStorageProvider.overrideWithValue(_FavoriteTestStorage()),
-            productRepositoryProvider.overrideWithValue(_Catalog()),
+            productRepositoryProvider.overrideWithValue(catalog),
           ],
           child: MaterialApp.router(routerConfig: router),
         ),
@@ -328,14 +337,11 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tap(find.text('Atur'));
-      await tap(find.text('Tambah Favorit'));
-      await tap(find.byType(DropdownButtonFormField<String>));
-      await tap(find.text('DANA').last);
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Nomor tujuan'),
-        '0819 0000-0003',
-      );
+      expect(find.text('Atur'), findsNothing);
+      expect(find.text('Tambah Favorit'), findsNothing);
+
+      // Star history item to add favorite via popup
+      await tap(find.byIcon(Icons.star_outline_rounded).first);
       await tester.enterText(
         find.widgetWithText(TextField, 'Nama favorit (opsional)'),
         'Tujuan baru',
@@ -347,40 +353,29 @@ void main() {
       );
       expect(find.text('Tujuan baru'), findsOneWidget);
 
-      await tap(find.byTooltip('Ubah favorit').first);
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Nama favorit (opsional)'),
-        'Tujuan diubah',
-      );
-      await tap(find.text('Simpan'));
-      await _pumpUntil(
-        tester,
-        () => find.text('Tujuan diubah').evaluate().isNotEmpty,
-      );
-      expect(find.text('Tujuan diubah'), findsOneWidget);
-
-      await tap(find.byTooltip('Hapus favorit').first);
+      // Unstar favorite to delete
+      await tap(find.byTooltip('Hapus dari favorit').first);
       await tap(find.text('Hapus'));
       await _pumpUntil(
         tester,
         () =>
-            mutations.length == 3 &&
+            mutations.length == 2 &&
             find.text('Favorit kedua').evaluate().isNotEmpty,
       );
-      expect(find.text('Tujuan diubah'), findsNothing);
+      expect(find.text('Tujuan baru'), findsNothing);
       expect(mutations, [
         'POST /favorites',
-        'PATCH /favorites/3',
         'DELETE /favorites/3',
       ]);
 
-      await tap(find.text('Selesai'));
-      await tap(find.text('Favorit kedua'));
-      expect(find.text('Pilih Nomor Akun'), findsOneWidget);
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller?.text,
-        '081900000001',
-      );
+      await tester.tap(find.text('Favorit kedua'));
+      await tester.pump();
+      await _pumpUntil(tester, () => catalog.responses.isNotEmpty);
+      catalog.responses.last.complete(_inquiry('081900000001'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nominal Top Up'), findsWidgets);
+      expect(find.text('Pelanggan Terverifikasi'), findsOneWidget);
+      expect(find.textContaining('0819-0000-0001'), findsOneWidget);
     },
   );
 
@@ -428,36 +423,57 @@ void main() {
 
       await enter('081900000001');
       await tester.tap(next);
+      await tester.pump();
+      expect(repo.requests.single, ('SBX-DANA-OPEN', '081900000001'));
+      repo.responses.first.complete(_inquiry('081900000001'));
       await tester.pumpAndSettle();
+
+      // Verified name appears in Step 2 header card
+      expect(find.text('Pelanggan Terverifikasi'), findsOneWidget);
+      expect(find.textContaining('0819-0000-0001'), findsOneWidget);
+
       await enter('9999');
       expect(tester.widget<ElevatedButton>(next).onPressed, isNull);
+      expect(find.textContaining('Minimal top up'), findsOneWidget);
       await enter('10000001');
       expect(tester.widget<ElevatedButton>(next).onPressed, isNull);
+      expect(find.textContaining('Maksimal top up'), findsOneWidget);
       for (final amount in ['10000', '10000000']) {
         await enter(amount);
         expect(tester.widget<ElevatedButton>(next).onPressed, isNotNull);
       }
-      await enter('23456');
-      await tester.ensureVisible(next);
-      await tester.tap(next);
-      await tester.pump();
-      expect(repo.requests.single, ('SBX-DANA-OPEN', '081900000001'));
 
+      // Back to Step 1 keeps phone for editing; back to Step 0 & picking another wallet clears it
       await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       await tester.pumpAndSettle();
-      await enter('081900000003');
-      repo.responses.first.complete(_inquiry('081900000001'));
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        '0819-0000-0001',
+      );
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       await tester.pumpAndSettle();
-      expect(find.text('Konfirmasi Top-up'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('emoney_wallet_shopeepay')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        isEmpty,
+      );
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('emoney_wallet_dana')));
+      await tester.pumpAndSettle();
 
-      await tester.tap(next);
-      await tester.pumpAndSettle();
-      await enter('23456');
-      await tester.ensureVisible(next);
+      // Change phone -> triggers fresh inquiry on Step 1 -> Step 2
+      await enter('081900000003');
       await tester.tap(next);
       await tester.pump();
       expect(repo.requests.last, ('SBX-DANA-OPEN', '081900000003'));
       repo.responses.last.complete(_inquiry('081900000003'));
+      await tester.pumpAndSettle();
+
+      await enter('23456');
+      await tester.ensureVisible(next);
+      await tester.tap(next);
       await tester.pumpAndSettle();
 
       expect(find.text('Konfirmasi Top-up'), findsOneWidget);

@@ -4,6 +4,11 @@ All notable changes and documentation updates for the FillBill Mobile project kn
 
 ## Unreleased
 ### Changed
+- Upgrade E-Wallet flow: run backend `inquireProduct` when continuing from Step 1 or tapping a Favorite/History item, display the verified customer name header above `<Wallet> • <number>`, use Stitch single-container nominal input with live inline validation, clear phone input when returning to Step 0 or switching wallets, and defer/cache e-wallet catalog fetches until a wallet is chosen.
+- Format Indonesian mobile phone inputs (`0812-3456-7890`) in Pulsa, Paket Data, E-Wallet, and phone Favorites via `IndonesianPhoneDashInputFormatter` (normalizing `+62`/`62`/`0062` prefixes while keeping clean digits for validation and API calls).
+- Apply the 3-rule history/favorites UX across Pulsa/Paket Data (`QuickFavoriteChipsRow`) and E-Wallet (`EwalletFavoritesSection`), removing `Atur`/`Tambah Favorit` on E-Wallet and adding a 1-tap `Simpan ke Favorit` button on successful `ReceiptScreen` results.
+- Keep `favoriteFeedProvider` and `activePromosProvider` cached in memory with `ref.keepAlive()` across in-session navigation.
+- Connect live `NotificationsScreen` to `notificationFeedProvider` with account-scoped `NotificationLocalStore` (50-item cap) and incremental `after_id` sync against `/api/v1/notifications`.
 - Use the same paginated favorite cards, loading placeholders, and centered empty state on the E-Wallet screen and in Profile.
 - Label the e-wallet service as E-Wallet on Home and in the transaction screen.
 - Load saved favorites in pages and display inline cards for loading, empty results, and retry.

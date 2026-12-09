@@ -5,14 +5,18 @@
 - **Supported E-Wallets**: GoPay, OVO, DANA, ShopeePay, LinkAja, Maxim.
 
 ## 2. Workflow
-1. User selects target e-wallet provider.
-2. User enters a destination phone number or selects a number from the system contact picker on Android or iOS. The picker returns the selected number only, and Indonesian mobile numbers are filled in as `08…`.
-3. Denominations for the provider are listed with admin fees clearly calculated.
-4. User selects nominal and validates target recipient before confirming payment.
+1. On Step 0, user selects a target e-wallet provider or taps a saved favorite / recent top-up destination. Opening Step 0 does not fetch the e-wallet catalog upfront; products load only after a wallet or favorite is selected and are cached in memory for the screen session. Returning to Step 0 or tapping another wallet card clears the phone input.
+2. On Step 1, user enters a 10–14 digit destination phone number (auto-formatted with `IndonesianPhoneDashInputFormatter` as `0812-3456-7890`, normalizing `+62`/`62`/`0062` prefixes) or picks a number from the system contact picker.
+3. Tapping **Lanjutkan** on Step 1 (or selecting a Favorite/History item on Step 0) runs `inquireProduct` against Laravel before entering Step 2.
+4. Step 2 displays the verified customer name in bold (with a `Terverifikasi` badge) above `<Wallet> • <formatted number>`, followed by a Stitch-style single-container nominal input with live inline min/max validation and preset nominal chips. Final confirmation reuses the fresh inquiry without duplicating the request.
 
 ## Favorite destinations
 
-In live mode, users can manage e-wallet destinations from **Profil → Nomor Favorit** by selecting **Top Up E-Wallet**. The top-up screen also offers **Daftar Favorit** and **Atur**. It loads up to 20 favorites per page as the user scrolls and shares the loading and empty-state cards with Profile. Selecting a favorite fills its e-wallet and destination number before the usual confirmation. Each active account has its own list. Debug Mockup displays local sample destinations on the top-up screen.
+In live mode, users can manage e-wallet destinations from **Profil → Nomor Favorit** by selecting **Top Up E-Wallet**. On the E-Wallet Step 0 hub (`EwalletFavoritesSection`), the screen follows the 3-rule display without **Atur** or **Tambah Favorit** buttons:
+- No favorites and no e-wallet history: the section stays hidden.
+- Has history but no favorites: shows up to 2 recent e-wallet destinations with an outline star button to save via popup.
+- Has saved favorites: shows up to 1 recent history item + saved favorites with filled gold star buttons to remove.
+Selecting any favorite or history item jumps straight to Step 2 after running `inquireProduct`. Debug Mockup displays local sample destinations.
 
 ## Laravel sandbox
 Use `SBX-DANA-OPEN` with `081900000001` (success), `081900000002`

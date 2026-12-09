@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/mockup_provider.dart';
 import '../../../core/errors/app_exception.dart';
+import '../../../core/utils/phone_input_formatter.dart';
 import '../../auth/presentation/auth_notifier.dart';
 import '../../products/presentation/contact_phone_button.dart';
 import '../domain/favorite_destination.dart';
@@ -61,12 +62,23 @@ class _FavoriteNumberFormState extends ConsumerState<FavoriteNumberForm> {
   ];
 
   final _form = GlobalKey<FormState>();
-  late final _number = TextEditingController(
-    text: widget.favorite?.customerNumber,
-  );
-  late final _alias = TextEditingController(text: widget.favorite?.label);
   late FavoriteService _service = widget.initialService;
   late String? _provider = widget.favorite?.providerCode;
+  late final _number = TextEditingController(
+    text: _isPhoneService(widget.initialService) &&
+            widget.favorite?.customerNumber != null
+        ? IndonesianPhoneDashInputFormatter.formatDisplay(
+            widget.favorite!.customerNumber,
+          )
+        : widget.favorite?.customerNumber,
+  );
+  late final _alias = TextEditingController(text: widget.favorite?.label);
+
+  static bool _isPhoneService(FavoriteService service) => const [
+    FavoriteService.pulsa,
+    FavoriteService.data,
+    FavoriteService.ewallet,
+  ].contains(service);
   String? _error;
   bool _saving = false;
 
@@ -83,6 +95,11 @@ class _FavoriteNumberFormState extends ConsumerState<FavoriteNumberForm> {
       _service = service;
       _provider = null;
       _error = null;
+      if (_number.text.isNotEmpty) {
+        _number.text = _isPhoneService(service)
+            ? IndonesianPhoneDashInputFormatter.formatDisplay(_number.text)
+            : service.cleanNumber(_number.text);
+      }
     });
   }
 
@@ -136,11 +153,7 @@ class _FavoriteNumberFormState extends ConsumerState<FavoriteNumberForm> {
       if (selectedProvider != null && !providers.containsKey(selectedProvider))
         selectedProvider: selectedProvider,
     };
-    final phoneService = const [
-      FavoriteService.pulsa,
-      FavoriteService.data,
-      FavoriteService.ewallet,
-    ].contains(_service);
+    final phoneService = _isPhoneService(_service);
     final numberLabel = switch (_service) {
       FavoriteService.pulsa || FavoriteService.data => 'Nomor HP',
       FavoriteService.plnToken || FavoriteService.plnBill => 'ID Pelanggan PLN',
@@ -253,13 +266,21 @@ class _FavoriteNumberFormState extends ConsumerState<FavoriteNumberForm> {
                         keyboardType: _service == FavoriteService.game
                             ? TextInputType.text
                             : TextInputType.phone,
+                        inputFormatters: phoneService
+                            ? const [
+                                IndonesianPhoneDashInputFormatter(
+                                  maxDigits: 14,
+                                ),
+                              ]
+                            : null,
                         decoration: FavoriteScreenStyle.input(
                           hint: numberHint,
                           suffix: phoneService && !_saving
                               ? ContactPhoneButton(
                                   iconColor: FavoriteScreenStyle.primary,
-                                  onPhoneSelected: (number) =>
-                                      _number.text = number,
+                                  onPhoneSelected: (number) => _number.text =
+                                      IndonesianPhoneDashInputFormatter
+                                          .formatDisplay(number),
                                 )
                               : null,
                         ),

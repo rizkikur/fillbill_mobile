@@ -21,6 +21,62 @@ enum FavoriteService {
     return null;
   }
 
+  static FavoriteService? fromTransaction({
+    required String? categoryCode,
+    required String skuCode,
+    required String productName,
+  }) {
+    final direct = fromCode(categoryCode?.toLowerCase());
+    if (direct != null) return direct;
+
+    final combined = '${skuCode.toLowerCase()} ${productName.toLowerCase()}';
+    if (combined.contains('pln') && combined.contains('token')) {
+      return plnToken;
+    }
+    if (combined.contains('pln') || combined.contains('listrik')) {
+      return plnBill;
+    }
+    if (combined.contains('pdam')) return pdam;
+    if (combined.contains('bpjs')) return bpjs;
+    if (ewallet.providers.keys.any(combined.contains)) return ewallet;
+    if (game.providers.keys.any(combined.contains) ||
+        combined.contains('mobile legends') ||
+        combined.contains('free fire') ||
+        combined.contains('pubg') ||
+        combined.contains('genshin')) {
+      return game;
+    }
+    if (combined.contains('data') ||
+        combined.contains('kuota') ||
+        combined.contains('gb')) {
+      return data;
+    }
+    if (combined.contains('pulsa') ||
+        combined.contains('tsel') ||
+        combined.contains('isat') ||
+        combined.contains('xl') ||
+        combined.contains('tri') ||
+        combined.contains('smartfren')) {
+      return pulsa;
+    }
+    return null;
+  }
+
+  String? inferProviderCode({
+    required String skuCode,
+    required String productName,
+  }) {
+    if (providers.isEmpty) return null;
+    final combined = '${skuCode.toLowerCase()} ${productName.toLowerCase()}';
+    for (final entry in providers.entries) {
+      if (combined.contains(entry.key) ||
+          combined.contains(entry.value.toLowerCase())) {
+        return entry.key;
+      }
+    }
+    return null;
+  }
+
   Map<String, String> get providers => switch (this) {
     ewallet => const {
       'shopeepay': 'ShopeePay',
