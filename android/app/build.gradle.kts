@@ -1,3 +1,6 @@
+import java.io.File
+import java.net.URI
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -16,7 +19,7 @@ val releaseKeyPassword = providers.environmentVariable("FILLBILL_ANDROID_KEY_PAS
 val signingValues = listOf(releaseKeystore, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
 
 if (releaseBuildRequested) {
-    val apiUri = releaseApiBaseUrl?.let { runCatching { java.net.URI(it) }.getOrNull() }
+    val apiUri = releaseApiBaseUrl?.let { runCatching { URI(it) }.getOrNull() }
     check(
         apiUri != null &&
             apiUri.scheme == "https" &&
@@ -37,7 +40,7 @@ if (releaseBuildRequested) {
     check(signingValues.none { it.isNullOrBlank() }) {
         "Production release requires all four FILLBILL_ANDROID signing environment variables."
     }
-    check(java.io.File(releaseKeystore!!).isFile) {
+    check(File(releaseKeystore!!).isFile) {
         "FILLBILL_ANDROID_KEYSTORE must point to an existing keystore file."
     }
 }

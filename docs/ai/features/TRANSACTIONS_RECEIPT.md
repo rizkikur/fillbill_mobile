@@ -8,5 +8,6 @@
 
 ## 2. Receipt Display & Sharing
 - Receipts show transaction status badge (Success, Pending, Failed), payment method, product details, and fee breakdown.
+- Receipts and history display the fulfillment serial only for successful orders. Supplier references are separate from serials. Failed orders show the backend reason when available, the FillBill reference, and where to check wallet mutations.
 - **Electricity Token Box**: Prominently highlights the 20-digit token PIN (`serial_number`). A copy-to-clipboard button allows 1-tap copying.
 - **Export / Share**: Rendered as a clean receipt card suitable for screenshot or sharing with customers.

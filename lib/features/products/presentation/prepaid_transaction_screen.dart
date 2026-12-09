@@ -14,9 +14,12 @@ import '../../../core/widgets/dashed_divider.dart';
 import '../../../core/widgets/skeleton_loader.dart';
 import 'package:go_router/go_router.dart';
 import '../domain/product_entity.dart';
+import '../../promos/domain/promo_entity.dart';
+import '../../promos/presentation/widgets/promo_checkout_section.dart';
 import '../../transactions/domain/transaction_entity.dart';
 import '../../transactions/presentation/pin_dialog.dart';
 import '../../transactions/presentation/receipt_screen.dart';
+import 'contact_phone_button.dart';
 import 'product_notifier.dart';
 
 class PrepaidTransactionScreen extends ConsumerStatefulWidget {
@@ -60,84 +63,114 @@ class _PrepaidTransactionScreenState extends ConsumerState<PrepaidTransactionScr
     final cleanPrice = CurrencyFormatter.clean(product.sellPriceDisplay);
     final modeRevision = AppConfig.mockupRevision;
     var confirmed = false;
+    PromoValidationResult? appliedPromo;
 
     CustomBottomSheet.show(
       context: context,
       title: 'Konfirmasi Pembelian',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildReceiptRow('Produk', product.name),
-          _buildReceiptRow('Nomor Tujuan', phone),
-          _buildReceiptRow('Operator', product.provider),
-          const SizedBox(height: 14),
-          const Divider(height: 1, color: AppColors.borderLight),
-          const SizedBox(height: 16),
-          Text(
-            'Detail Pembayaran',
-            style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 12),
-          _buildReceiptRow('Harga', cleanPrice),
-          _buildReceiptRow('Biaya Transaksi', 'Gratis (Rp. 0)'),
-          const SizedBox(height: 14),
-          const DashedDivider(color: Color(0xFFCBD5E1), dashWidth: 5, dashSpace: 4),
-          const SizedBox(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          final effectiveTotalCents =
+              appliedPromo?.finalPay ?? product.sellPriceCents;
+          final effectiveTotalDisplay = appliedPromo != null
+              ? CurrencyFormatter.clean(appliedPromo!.finalPayDisplay)
+              : cleanPrice;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Total Pembayaran',
-                style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w600),
+              _buildReceiptRow('Produk', product.name),
+              _buildReceiptRow('Nomor Tujuan', phone),
+              _buildReceiptRow('Operator', product.provider),
+              const SizedBox(height: 14),
+              PromoCheckoutSection(
+                skuCode: product.skuCode,
+                amountCents: product.sellPriceCents,
+                appliedPromo: appliedPromo,
+                onPromoChanged: (res) =>
+                    setSheetState(() => appliedPromo = res),
               ),
+              const SizedBox(height: 14),
+              const Divider(height: 1, color: AppColors.borderLight),
+              const SizedBox(height: 16),
               Text(
-                cleanPrice,
-                style: AppTypography.titleLarge.copyWith(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.accentEmeraldDark,
+                'Detail Pembayaran',
+                style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 12),
+              _buildReceiptRow('Harga', cleanPrice),
+              _buildReceiptRow('Biaya Transaksi', 'Gratis (Rp. 0)'),
+              if (appliedPromo != null)
+                PromoBreakdownRows(
+                  promoResult: appliedPromo!,
+                  rowBuilder: _buildReceiptRow,
                 ),
+              const SizedBox(height: 14),
+              const DashedDivider(color: Color(0xFFCBD5E1), dashWidth: 5, dashSpace: 4),
+              const SizedBox(height: 14),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Total Pembayaran',
+                    style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    effectiveTotalDisplay,
+                    style: AppTypography.titleLarge.copyWith(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.accentEmeraldDark,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              CustomButton(
+                text: 'Bayar Sekarang',
+                backgroundColor: AppColors.primaryNavy,
+                onPressed: () async {
+                  if (confirmed) return;
+                  confirmed = true;
+                  Navigator.of(context).pop();
+                  if (modeRevision != AppConfig.mockupRevision) return;
+                  final pin = await PinDialog.show(context);
+                  if (pin != null && pin.length == 6) {
+                    if (!context.mounted || modeRevision != AppConfig.mockupRevision) return;
+
+                    final tempTx = TransactionEntity(
+                      id: 0,
+                      skuCode: product.skuCode,
+                      productName: product.name,
+                      customerNumber: phone,
+                      amountCents: product.sellPriceCents,
+                      amountDisplay: cleanPrice,
+                      sellPriceCents: effectiveTotalCents,
+                      sellPriceDisplay: effectiveTotalDisplay,
+                      status: 'pending',
+                      providerRef: null,
+                      promoCode: appliedPromo?.promo.code,
+                      discountCents: appliedPromo?.discount ?? 0,
+                      discountDisplay: appliedPromo?.discountDisplay ?? '',
+                      cashbackCents: appliedPromo?.cashback ?? 0,
+                      cashbackDisplay: appliedPromo?.cashbackDisplay ?? '',
+                      createdAt: DateTime.now(),
+                    );
+
+                    context.pushReplacement(
+                      '/receipt',
+                      extra: ReceiptArgs(
+                        transaction: tempTx,
+                        pinToExecute: pin,
+                        promoCode: appliedPromo?.promo.code,
+                      ),
+                    );
+                  }
+                },
               ),
             ],
-          ),
-          const SizedBox(height: 24),
-          CustomButton(
-            text: 'Bayar Sekarang',
-            backgroundColor: AppColors.primaryNavy,
-            onPressed: () async {
-              if (confirmed) return;
-              confirmed = true;
-              Navigator.of(context).pop();
-              if (modeRevision != AppConfig.mockupRevision) return;
-              final pin = await PinDialog.show(context);
-              if (pin != null && pin.length == 6) {
-                if (!context.mounted || modeRevision != AppConfig.mockupRevision) return;
-                
-                final tempTx = TransactionEntity(
-                  id: 0,
-                  skuCode: product.skuCode,
-                  productName: product.name,
-                  customerNumber: phone,
-                  amountCents: product.sellPriceCents,
-                  amountDisplay: CurrencyFormatter.clean(product.sellPriceDisplay),
-                  sellPriceCents: product.sellPriceCents,
-                  sellPriceDisplay: CurrencyFormatter.clean(product.sellPriceDisplay),
-                  status: 'pending',
-                  providerRef: null,
-                  createdAt: DateTime.now(),
-                );
-
-                context.pushReplacement(
-                  '/receipt',
-                  extra: ReceiptArgs(
-                    transaction: tempTx,
-                    pinToExecute: pin,
-                  ),
-                );
-              }
-            },
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -242,18 +275,10 @@ class _PrepaidTransactionScreenState extends ConsumerState<PrepaidTransactionScr
                       LengthLimitingTextInputFormatter(14),
                     ],
                     prefix: const Icon(Icons.phone_android, color: AppColors.textSecondary, size: 24),
-                    suffix: IconButton(
-                      icon: Icon(Icons.contact_phone_outlined, color: AppColors.primaryNavy),
-                      tooltip: 'Pilih dari Buku Kontak',
-                      onPressed: () {
-                        if (ref.read(mockupModeProvider)) {
-                          _phoneController.text = '081234567890';
-                          ref.read(prepaidNotifierProvider.notifier).setPhoneNumber('081234567890');
-                        } else {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Membuka kontak perangkat...')),
-                          );
-                        }
+                    suffix: ContactPhoneButton(
+                      onPhoneSelected: (phone) {
+                        _phoneController.text = phone;
+                        ref.read(prepaidNotifierProvider.notifier).setPhoneNumber(phone);
                       },
                     ),
                     onChanged: (value) {

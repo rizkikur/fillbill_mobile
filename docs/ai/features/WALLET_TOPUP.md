@@ -37,3 +37,6 @@ The top-up form keeps the nominal, channel, fee, and total visible as separate
 steps. Selected channel outlines use a darker brand green for clearer contrast,
 and the payment method selection exposes its selected state to accessibility
 services. Live balance placeholders do not show the demo wallet amount.
+
+The Top Up button inside the wallet balance card uses a content-sized width so
+it fits next to the account limit under the app's button theme.

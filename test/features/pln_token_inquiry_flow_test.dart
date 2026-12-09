@@ -59,6 +59,8 @@ class MockSuccessProductRepo extends ProductRepository {
 class MockFailingProductRepo extends ProductRepository {
   MockFailingProductRepo() : super(_DummyRemoteSource());
 
+  int attemptCount = 0;
+
   @override
   Future<List<ProductEntity>> getProducts({
     String? category,
@@ -86,6 +88,7 @@ class MockFailingProductRepo extends ProductRepository {
     required String skuCode,
     required String customerNumber,
   }) async {
+    attemptCount++;
     throw AppException(
       message: 'Inquiry PLN gagal [RC: 007]: Gagal - Nomor tidak ditemukan',
       statusCode: 422,
@@ -326,17 +329,17 @@ void main() {
       );
 
       testWidgets(
-        '4. Nomor tidak terdaftar (RC 007) -> Tampil Error Alert dan TIDAK muncul popup bayar',
+        '4. Gagal cek nomor menampilkan alasan dan opsi coba lagi di konfirmasi',
         (tester) async {
+          _useTallViewport(tester);
+          final repo = MockFailingProductRepo();
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
                 mockupModeProvider.overrideWith(
                   (ref) => FixedMockupNotifier(false),
                 ),
-                productRepositoryProvider.overrideWithValue(
-                  MockFailingProductRepo(),
-                ),
+                productRepositoryProvider.overrideWithValue(repo),
               ],
               child: const MaterialApp(
                 home: PlnTransactionScreen(initialType: 'token'),
@@ -355,12 +358,19 @@ void main() {
           await tester.tap(tokenChipFinder);
           await tester.pumpAndSettle();
 
-          // Error Alert Dialog harus muncul
-          expect(find.text('Inquiry Gagal'), findsOneWidget);
-          expect(find.textContaining('Nomor tidak ditemukan'), findsWidgets);
-
-          // Popup konfirmasi bayar TIDAK boleh ada
-          expect(find.text('Konfirmasi Pembelian Token'), findsNothing);
+          expect(find.text('Konfirmasi Pembelian Token'), findsOneWidget);
+          expect(find.textContaining('Nomor tidak ditemukan'), findsOneWidget);
+          expect(
+            tester
+                .widget<ElevatedButton>(
+                  find.widgetWithText(ElevatedButton, 'Bayar Sekarang'),
+                )
+                .onPressed,
+            isNull,
+          );
+          await tester.tap(find.text('Coba lagi'));
+          await tester.pumpAndSettle();
+          expect(repo.attemptCount, 2);
         },
       );
     },
@@ -384,7 +394,7 @@ void main() {
     expect(find.text('PLN Token Rp 20.000'), findsNothing);
   });
 
-  testWidgets('respons inquiry lama diabaikan setelah nomor meter berubah', (
+  testWidgets('konfirmasi langsung tampil saat data pelanggan masih dimuat', (
     tester,
   ) async {
     _useTallViewport(tester);
@@ -399,17 +409,55 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('PLN Token Rp 20.000'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
-    await tester.enterText(find.byType(TextField), '12000000002');
+    final pay = find.widgetWithText(ElevatedButton, 'Bayar Sekarang');
+    expect(find.text('Konfirmasi Pembelian Token'), findsOneWidget);
+    expect(find.text('Memeriksa data pelanggan PLN...'), findsOneWidget);
+    expect(find.text('RINCIAN PEMBAYARAN'), findsOneWidget);
+    expect(tester.widget<ElevatedButton>(pay).onPressed, isNull);
+
     repo.response.complete({
       'id': 17,
       'customer_number': '12000000001',
-      'customer_name': 'Pelanggan Lama',
+      'customer_name': 'Pelanggan Uji',
     });
     await tester.pumpAndSettle();
-    expect(find.text('Konfirmasi Pembelian Token'), findsNothing);
-    expect(find.text('Pelanggan Lama'), findsNothing);
+    expect(find.text('Konfirmasi Pembelian Token'), findsOneWidget);
+    expect(find.text('Pelanggan Uji'), findsOneWidget);
+    expect(tester.widget<ElevatedButton>(pay).onPressed, isNotNull);
   });
+
+  testWidgets(
+    'respons lama diabaikan setelah konfirmasi ditutup dan nomor berubah',
+    (tester) async {
+      _useTallViewport(tester);
+      final repo = _ControlledInquiryRepo();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [productRepositoryProvider.overrideWithValue(repo)],
+          child: const MaterialApp(home: PlnTransactionScreen()),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), '12000000001');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('PLN Token Rp 20.000'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), '12000000002');
+      repo.response.complete({
+        'id': 17,
+        'customer_number': '12000000001',
+        'customer_name': 'Pelanggan Lama',
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Konfirmasi Pembelian Token'), findsNothing);
+      expect(find.text('Pelanggan Lama'), findsNothing);
+    },
+  );
 
   testWidgets(
     'pascabayar meneruskan nominal tagihan dan menampilkan total dengan admin',

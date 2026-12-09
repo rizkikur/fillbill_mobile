@@ -231,9 +231,11 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                     const SizedBox(height: 14),
 
                     // Footer Kartu: Limit BI & Tombol Top Up Lebih Lebar/Tinggi (46px)
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.center,
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -274,6 +276,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                               ),
                             ),
                             style: ElevatedButton.styleFrom(
+                              minimumSize: const Size(0, 46),
                               backgroundColor: AppColors.accentEmerald,
                               foregroundColor: Colors.white,
                               elevation: 3,
@@ -428,13 +431,15 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
 
               // 3. Header Riwayat Mutasi & Total Transaksi
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Riwayat Mutasi',
-                    style: AppTypography.titleLarge
-                        .copyWith(fontWeight: FontWeight.bold),
+                  Expanded(
+                    child: Text(
+                      'Riwayat Mutasi',
+                      style: AppTypography.titleLarge
+                          .copyWith(fontWeight: FontWeight.bold),
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

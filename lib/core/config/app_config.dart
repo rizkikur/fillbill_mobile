@@ -43,15 +43,23 @@ class AppConfig {
   static Future<void> loadSavedMockupPreference(
     SecureStorageService storage,
   ) async {
-    if (!isMockupAllowed) {
-      await storage.setMockupEnabled(false);
-      setMockupEnabled(false);
-      return;
-    }
+    try {
+      if (!isMockupAllowed) {
+        setMockupEnabled(false);
+        await storage
+            .setMockupEnabled(false)
+            .timeout(SecureStorageService.startupTimeout);
+        return;
+      }
 
-    final saved = await storage.isMockupEnabled();
-    if (saved != null) {
-      setMockupEnabled(saved);
+      final saved = await storage.isMockupEnabled().timeout(
+        SecureStorageService.startupTimeout,
+      );
+      if (saved != null) {
+        setMockupEnabled(saved);
+      }
+    } catch (_) {
+      debugPrint('Startup could not access the saved demo preference.');
     }
   }
 

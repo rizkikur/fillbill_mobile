@@ -76,6 +76,7 @@ class TransactionExecutionNotifier extends StateNotifier<TransactionExecutionSta
     required String customerNumber,
     int? inquiryId,
     int? amount,
+    String? promoCode,
     required String pin,
     String? idempotencyKey,
     Future<void> Function()? beforeSubmit,
@@ -97,6 +98,7 @@ class TransactionExecutionNotifier extends StateNotifier<TransactionExecutionSta
         customerNumber: customerNumber,
         inquiryId: inquiryId,
         amount: amount,
+        promoCode: promoCode,
         idempotencyKey: key,
         pinToken: pinToken,
       );

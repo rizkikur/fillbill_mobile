@@ -12,7 +12,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="FillBill">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="theme-color" content="#0D2137">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
@@ -23,79 +24,87 @@
   <style>
     body {
       margin: 0;
-      padding: 0;
-      background-color: #0D2137;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0D2137;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       overflow: hidden;
     }
     #loading-container {
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      height: 100vh;
-      width: 100vw;
-      background: linear-gradient(135deg, #0D2137 0%, #071321 100%);
-      color: #FFFFFF;
+      box-sizing: border-box;
+      display: grid;
+      grid-template-rows: minmax(0, 1fr) auto;
+      min-height: 100vh;
+      min-height: 100dvh;
+      padding: 16px 24px max(24px, env(safe-area-inset-bottom));
+      text-align: center;
+      color: #ffffff;
     }
-    .logo-box {
-      width: 72px;
-      height: 72px;
-      background: #10B981;
-      border-radius: 20px;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      box-shadow: 0 8px 24px rgba(16, 185, 129, 0.35);
-      animation: pulse 2s infinite ease-in-out;
+    .identity {
+      align-self: center;
     }
-    .logo-box svg {
-      width: 40px;
-      height: 40px;
-      fill: #FFFFFF;
+    .brand-mark {
+      display: block;
+      width: clamp(72px, 36vh, 224px);
+      height: auto;
+      margin: 0 auto;
     }
     .app-title {
-      margin-top: 24px;
-      font-size: 26px;
+      margin: 0;
+      font-size: 30px;
       font-weight: 800;
-      letter-spacing: -0.5px;
-      color: #FFFFFF;
+    }
+    .app-sub, .app-version {
+      color: #ddf5ed;
     }
     .app-sub {
-      margin-top: 6px;
-      font-size: 13px;
-      color: #94A3B8;
-      font-weight: 500;
+      margin: 4px 0 0;
+      font-size: 15px;
     }
-    .spinner {
-      margin-top: 32px;
-      width: 28px;
-      height: 28px;
-      border: 3px solid rgba(255, 255, 255, 0.1);
-      border-top-color: #10B981;
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
+    .loading-bar {
+      width: 128px;
+      height: 6px;
+      margin: 0 auto 12px;
+      overflow: hidden;
+      border-radius: 6px;
+      background: rgba(255,255,255,.24);
     }
-    @keyframes spin {
-      to { transform: rotate(360deg); }
+    .loading-bar::before {
+      content: "";
+      display: block;
+      width: 45%;
+      height: 100%;
+      border-radius: inherit;
+      background: #10B981;
+      animation: progress 1.3s ease-in-out infinite;
     }
-    @keyframes pulse {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.05); }
+    .app-version {
+      font-size: 12px;
+    }
+    @keyframes progress {
+      from { transform: translateX(-100%); }
+      to { transform: translateX(230%); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .loading-bar::before { animation: none; }
     }
   </style>
 </head>
 <body>
   <div id="loading-container">
-    <div class="logo-box">
-      <svg viewBox="0 0 24 24">
-        <path d="M7 2v11h3v9l7-12h-4l4-8z"/>
-      </svg>
+    <div class="identity">
+      <img class="brand-mark" src="icons/fillbill-mark-on-dark.png" alt="">
+      <h1 class="app-title">FillBill</h1>
+      <p class="app-sub">Bayar Tagihan Jadi Ringan</p>
     </div>
-    <div class="app-title">FillBill</div>
-    <div class="app-sub">Memuat Aplikasi Finansial...</div>
-    <div class="spinner"></div>
+    <footer>
+      <div class="loading-bar" role="progressbar" aria-label="Memuat FillBill"></div>
+      <span class="app-version">Versi 1.0.0</span>
+    </footer>
   </div>
+  <script>
+    window.addEventListener('flutter-first-frame', () => {
+      document.getElementById('loading-container')?.remove();
+    }, { once: true });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

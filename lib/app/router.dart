@@ -12,6 +12,7 @@ import '../features/wallet/presentation/topup_screen.dart';
 import '../features/auth/presentation/otp_screen.dart';
 import '../features/auth/presentation/phone_input_screen.dart';
 import '../features/auth/presentation/pin_setup_screen.dart';
+import '../features/favorites/presentation/favorite_numbers_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/home/presentation/notifications_screen.dart';
 import '../features/home/presentation/promo_detail_screen.dart';
@@ -137,6 +138,7 @@ final appRouter = GoRouter(
             pinToExecute: args.pinToExecute,
             inquiryId: args.inquiryId,
             amount: args.amount,
+            promoCode: args.promoCode,
             pendingPayment: args.pendingPayment,
           );
         } else if (state.extra is TransactionEntity) {
@@ -188,6 +190,14 @@ final appRouter = GoRouter(
             GoRoute(
               path: '/profile',
               builder: (context, state) => const ProfileScreen(),
+              routes: [
+                GoRoute(
+                  path: 'favorites',
+                  name: 'favoriteNumbers',
+                  parentNavigatorKey: _rootNavigatorKey,
+                  builder: (context, state) => const FavoriteNumbersScreen(),
+                ),
+              ],
             ),
           ],
         ),

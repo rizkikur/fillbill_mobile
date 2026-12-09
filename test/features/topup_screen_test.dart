@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 // Core & Config
 import 'package:fillbill_mobile/core/config/app_config.dart';
 import 'package:fillbill_mobile/core/config/brand_config.dart';
+import 'package:fillbill_mobile/core/theme/app_theme.dart';
 
 // Features under test
 import 'package:fillbill_mobile/features/wallet/data/mock_wallet_store.dart';
@@ -323,6 +324,28 @@ void main() {
     // ------------------------------------------------------------------------
     // TEST 10: Wallet Screen "Top Up" Button Navigates to /topup
     // ------------------------------------------------------------------------
+    testWidgets('Wallet renders balance and mutations with the app theme', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.75;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const WalletScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Saldo Aktif FillBill'), findsOneWidget);
+      expect(find.text('Riwayat Mutasi'), findsOneWidget);
+      expect(find.byKey(const Key('wallet_topup_button')), findsOneWidget);
+    });
+
     testWidgets('10. Tapping "Top Up" button on Wallet screen pushes to /topup',
         (WidgetTester tester) async {
       String? currentRoute;

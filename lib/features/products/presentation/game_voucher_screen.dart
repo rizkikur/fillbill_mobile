@@ -9,6 +9,8 @@ import '../../../core/widgets/custom_bottom_sheet.dart';
 import '../../../core/widgets/custom_button.dart';
 import '../../../core/widgets/custom_text_field.dart';
 import '../../../core/widgets/dashed_divider.dart';
+import '../../promos/domain/promo_entity.dart';
+import '../../promos/presentation/widgets/promo_checkout_section.dart';
 import '../../transactions/domain/transaction_entity.dart';
 import '../../transactions/presentation/pin_dialog.dart';
 import '../../transactions/presentation/receipt_screen.dart';
@@ -86,81 +88,111 @@ class _GameVoucherScreenState extends ConsumerState<GameVoucherScreen> {
   void _showConfirmationSheet(Map<String, dynamic> item, String userId, String zoneId) {
     final target = zoneId.isNotEmpty ? '$userId ($zoneId)' : userId;
     final cleanPrice = CurrencyFormatter.clean(item['priceDisplay']);
+    final basePriceCents = item['price'] as int? ?? 0;
+    PromoValidationResult? appliedPromo;
 
     CustomBottomSheet.show(
       context: context,
       title: 'Konfirmasi Top Up ${_selectedGame['name']}',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildRow('Game', _selectedGame['name']),
-          _buildRow('ID Akun / User ID', target),
-          _buildRow('Nickname Akun', ref.read(mockupModeProvider) ? 'PRO_PLAYER_99' : 'AKUN ${item['sku'] ?? 'GAME'}'),
-          const SizedBox(height: 14),
-          const Divider(height: 1, color: AppColors.borderLight),
-          const SizedBox(height: 16),
-          Text(
-            'Detail Pembayaran',
-            style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 12),
-          _buildRow('Harga', cleanPrice),
-          _buildRow('Biaya Transaksi', 'Gratis (Rp. 0)'),
-          const SizedBox(height: 14),
-          const DashedDivider(color: Color(0xFFCBD5E1), dashWidth: 5, dashSpace: 4),
-          const SizedBox(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          final effectiveTotalCents = appliedPromo?.finalPay ?? basePriceCents;
+          final effectiveTotalDisplay = appliedPromo != null
+              ? CurrencyFormatter.clean(appliedPromo!.finalPayDisplay)
+              : cleanPrice;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Total Pembayaran',
-                style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w600),
+              _buildRow('Game', _selectedGame['name']),
+              _buildRow('ID Akun / User ID', target),
+              _buildRow('Nickname Akun', ref.read(mockupModeProvider) ? 'PRO_PLAYER_99' : 'AKUN ${item['sku'] ?? 'GAME'}'),
+              const SizedBox(height: 14),
+              PromoCheckoutSection(
+                skuCode: item['sku'] as String,
+                amountCents: basePriceCents > 0 ? basePriceCents : null,
+                appliedPromo: appliedPromo,
+                onPromoChanged: (res) =>
+                    setSheetState(() => appliedPromo = res),
               ),
+              const SizedBox(height: 14),
+              const Divider(height: 1, color: AppColors.borderLight),
+              const SizedBox(height: 16),
               Text(
-                cleanPrice,
-                style: AppTypography.titleLarge.copyWith(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.accentEmeraldDark,
+                'Detail Pembayaran',
+                style: AppTypography.titleLarge.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 12),
+              _buildRow('Harga', cleanPrice),
+              _buildRow('Biaya Transaksi', 'Gratis (Rp. 0)'),
+              if (appliedPromo != null)
+                PromoBreakdownRows(
+                  promoResult: appliedPromo!,
+                  rowBuilder: _buildRow,
                 ),
+              const SizedBox(height: 14),
+              const DashedDivider(color: Color(0xFFCBD5E1), dashWidth: 5, dashSpace: 4),
+              const SizedBox(height: 14),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Total Pembayaran',
+                    style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    effectiveTotalDisplay,
+                    style: AppTypography.titleLarge.copyWith(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.accentEmeraldDark,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              CustomButton(
+                text: 'Bayar Sekarang',
+                backgroundColor: AppColors.primaryNavy,
+                onPressed: () async {
+                  Navigator.of(context).pop();
+                  final pin = await PinDialog.show(context);
+                  if (pin != null && pin.length == 6) {
+                    if (!context.mounted) return;
+
+                    final tempTx = TransactionEntity(
+                      id: 0,
+                      skuCode: item['sku'],
+                      productName: '${item['name']}',
+                      customerNumber: '$userId$zoneId',
+                      amountCents: basePriceCents,
+                      amountDisplay: cleanPrice,
+                      sellPriceCents: effectiveTotalCents,
+                      sellPriceDisplay: effectiveTotalDisplay,
+                      status: 'pending',
+                      providerRef: null,
+                      promoCode: appliedPromo?.promo.code,
+                      discountCents: appliedPromo?.discount ?? 0,
+                      discountDisplay: appliedPromo?.discountDisplay ?? '',
+                      cashbackCents: appliedPromo?.cashback ?? 0,
+                      cashbackDisplay: appliedPromo?.cashbackDisplay ?? '',
+                      createdAt: DateTime.now(),
+                    );
+
+                    context.pushReplacement(
+                      '/receipt',
+                      extra: ReceiptArgs(
+                        transaction: tempTx,
+                        pinToExecute: pin,
+                        promoCode: appliedPromo?.promo.code,
+                      ),
+                    );
+                  }
+                },
               ),
             ],
-          ),
-          const SizedBox(height: 24),
-          CustomButton(
-            text: 'Bayar Sekarang',
-            backgroundColor: AppColors.primaryNavy,
-            onPressed: () async {
-              Navigator.of(context).pop();
-              final pin = await PinDialog.show(context);
-              if (pin != null && pin.length == 6) {
-                if (!context.mounted) return;
-
-                final tempTx = TransactionEntity(
-                  id: 0,
-                  skuCode: item['sku'],
-                  productName: '${item['name']}',
-                  customerNumber: '$userId$zoneId',
-                  amountCents: item['price'] as int? ?? 0,
-                  amountDisplay: cleanPrice,
-                  sellPriceCents: item['price'] as int? ?? 0,
-                  sellPriceDisplay: cleanPrice,
-                  status: 'pending',
-                  providerRef: null,
-                  createdAt: DateTime.now(),
-                );
-
-                context.pushReplacement(
-                  '/receipt',
-                  extra: ReceiptArgs(
-                    transaction: tempTx,
-                    pinToExecute: pin,
-                  ),
-                );
-              }
-            },
-          ),
-        ],
+          );
+        },
       ),
     );
   }

@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/config/mockup_provider.dart';
-import '../../../core/config/brand_config.dart';
 import '../../../core/security/biometric_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -123,19 +122,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         );
       }
     }
-  }
-
-  void _showThemeCustomizerBottomSheet() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => _ThemeCustomizerSheet(
-        onThemeChanged: () {
-          setState(() {});
-        },
-      ),
-    );
   }
 
   void _showAboutDialog() {
@@ -464,7 +450,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               .copyWith(color: AppColors.textSecondary),
                         ),
                         const SizedBox(height: 8),
-                        Row(
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
                           children: [
                             Container(
                               padding: const EdgeInsets.symmetric(
@@ -487,7 +475,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 6),
                             Container(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 6, vertical: 3),
@@ -536,11 +523,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
               ),
             ),
-            Container(
-              decoration: BoxDecoration(
-                color: AppColors.surfaceWhite,
+            Material(
+              color: AppColors.surfaceWhite,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.borderLight),
+                side: const BorderSide(color: AppColors.borderLight),
               ),
               child: Column(
                 children: [
@@ -599,11 +587,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
               ),
             ),
-            Container(
-              decoration: BoxDecoration(
-                color: AppColors.surfaceWhite,
+            Material(
+              color: AppColors.surfaceWhite,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.borderLight),
+                side: const BorderSide(color: AppColors.borderLight),
               ),
               child: Column(
                 children: [
@@ -644,12 +633,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   if (AppConfig.isMockupAllowed)
                     const Divider(height: 1, indent: 56, endIndent: 16),
                   _buildListTile(
-                    icon: Icons.palette_outlined,
+                    icon: Icons.star_outline_rounded,
                     iconColor: AppColors.warning,
-                    title: 'Tema Warna & Font Brand',
-                    subtitle:
-                        'Kustomisasi warna primer, aksen & jenis font aplikasi',
-                    onTap: _showThemeCustomizerBottomSheet,
+                    title: 'Nomor Favorit',
+                    subtitle: 'Kelola nomor tujuan dan ID pelanggan per layanan',
+                    onTap: () => context.pushNamed('favoriteNumbers'),
                   ),
                   const Divider(height: 1, indent: 56, endIndent: 16),
                   _buildListTile(
@@ -674,11 +662,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             const SizedBox(height: 24),
 
             // Section 3: Logout
-            Container(
-              decoration: BoxDecoration(
-                color: AppColors.surfaceWhite,
+            Material(
+              color: AppColors.surfaceWhite,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.borderLight),
+                side: const BorderSide(color: AppColors.borderLight),
               ),
               child: _buildListTile(
                 icon: Icons.logout,
@@ -918,185 +907,6 @@ class _ChangePinBottomSheetState extends ConsumerState<_ChangePinBottomSheet> {
             onBackspacePressed: _onBackspacePressed,
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Bottom Sheet untuk Kustomisasi Tema, Warna, & Font
-class _ThemeCustomizerSheet extends StatefulWidget {
-  final VoidCallback onThemeChanged;
-
-  const _ThemeCustomizerSheet({required this.onThemeChanged});
-
-  @override
-  State<_ThemeCustomizerSheet> createState() => _ThemeCustomizerSheetState();
-}
-
-class _ThemeCustomizerSheetState extends State<_ThemeCustomizerSheet> {
-  final List<String> _availableFonts = [
-    'Plus Jakarta Sans',
-    'Poppins',
-    'Inter',
-    'Roboto',
-    'Outfit',
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.surfaceWhite,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-        left: 20,
-        right: 20,
-        top: 12,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Drag handle
-            Center(
-              child: Container(
-                width: 44,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.borderLight,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text('Tema Warna & Tipografi', style: AppTypography.titleLarge),
-            const SizedBox(height: 4),
-            Text(
-              'Pilih tema palet warna dan jenis huruf yang diinginkan',
-              style: AppTypography.bodySmall,
-            ),
-            const SizedBox(height: 20),
-
-            // Pilihan Palet Warna
-            Text('PALET WARNA',
-                style: AppTypography.labelSmall.copyWith(letterSpacing: 1.1)),
-            const SizedBox(height: 10),
-            Column(
-              children: BrandColorPalette.values.map((palette) {
-                final isSelected = BrandConfig.primaryColor == palette.primary;
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color:
-                          isSelected ? palette.accent : AppColors.borderLight,
-                      width: isSelected ? 2 : 1,
-                    ),
-                    color: isSelected
-                        ? palette.accent.withValues(alpha: 0.05)
-                        : Colors.transparent,
-                  ),
-                  child: ListTile(
-                    onTap: () {
-                      setState(() {
-                        BrandConfig.applyPalette(palette);
-                      });
-                      widget.onThemeChanged();
-                    },
-                    leading: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 24,
-                          height: 24,
-                          decoration: BoxDecoration(
-                            color: palette.primary,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Container(
-                          width: 24,
-                          height: 24,
-                          decoration: BoxDecoration(
-                            color: palette.accent,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ],
-                    ),
-                    title: Text(
-                      palette.name,
-                      style: AppTypography.bodyMedium.copyWith(
-                        fontWeight:
-                            isSelected ? FontWeight.bold : FontWeight.w500,
-                      ),
-                    ),
-                    trailing: isSelected
-                        ? Icon(Icons.check_circle, color: palette.accent)
-                        : null,
-                  ),
-                );
-              }).toList(),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Pilihan Font
-            Text('JENIS FONT (GOOGLE FONTS)',
-                style: AppTypography.labelSmall.copyWith(letterSpacing: 1.1)),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _availableFonts.map((font) {
-                final isSelected = BrandConfig.fontFamily == font;
-                return ChoiceChip(
-                  label: Text(font),
-                  selected: isSelected,
-                  selectedColor: AppColors.accentMint,
-                  labelStyle: TextStyle(
-                    fontFamily: font,
-                    color: isSelected
-                        ? AppColors.accentEmeraldDark
-                        : AppColors.textPrimary,
-                    fontWeight:
-                        isSelected ? FontWeight.bold : FontWeight.normal,
-                  ),
-                  onSelected: (selected) {
-                    if (selected) {
-                      setState(() {
-                        BrandConfig.fontFamily = font;
-                      });
-                      widget.onThemeChanged();
-                    }
-                  },
-                );
-              }).toList(),
-            ),
-
-            const SizedBox(height: 24),
-
-            // Tombol Reset ke Default
-            Center(
-              child: TextButton.icon(
-                icon: const Icon(Icons.refresh, size: 18),
-                label: const Text('Reset ke Tema Bawaan FillBill'),
-                onPressed: () {
-                  setState(() {
-                    BrandConfig.resetToDefault();
-                  });
-                  widget.onThemeChanged();
-                  Navigator.of(context).pop();
-                },
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

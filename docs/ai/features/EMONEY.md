@@ -1,15 +1,18 @@
-# Feature: E-Money Top-Up — FillBill Mobile
+# Feature: E-Wallet Top-Up — FillBill Mobile
 
 ## 1. Overview & UI Screen
-- **Screen**: `EmoneyScreen` (`lib/features/products/presentation/screens/emoney_screen.dart`)
+- **Screen**: `EmoneyTransactionScreen` (`lib/features/products/presentation/emoney_transaction_screen.dart`), opened from **E-Wallet** on Home.
 - **Supported E-Wallets**: GoPay, OVO, DANA, ShopeePay, LinkAja, Maxim.
 
 ## 2. Workflow
 1. User selects target e-wallet provider.
-2. User enters destination phone number.
+2. User enters a destination phone number or selects a number from the system contact picker on Android or iOS. The picker returns the selected number only, and Indonesian mobile numbers are filled in as `08…`.
 3. Denominations for the provider are listed with admin fees clearly calculated.
 4. User selects nominal and validates target recipient before confirming payment.
 
+## Favorite destinations
+
+In live mode, users can manage e-wallet destinations from **Profil → Nomor Favorit** by selecting **Top Up E-Wallet**. The top-up screen also offers **Daftar Favorit** and **Atur**. It loads up to 20 favorites per page as the user scrolls and shares the loading and empty-state cards with Profile. Selecting a favorite fills its e-wallet and destination number before the usual confirmation. Each active account has its own list. Debug Mockup displays local sample destinations on the top-up screen.
 
 ## Laravel sandbox
 Use `SBX-DANA-OPEN` with `081900000001` (success), `081900000002`

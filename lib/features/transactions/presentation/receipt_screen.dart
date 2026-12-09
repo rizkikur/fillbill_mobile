@@ -12,6 +12,7 @@ import '../../../core/widgets/custom_button.dart';
 import '../../../core/widgets/dashed_divider.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../products/presentation/product_notifier.dart';
+import '../../promos/domain/promo_entity.dart';
 import '../../wallet/presentation/wallet_notifier.dart';
 import '../../auth/presentation/auth_notifier.dart';
 import '../data/payment_recovery_store.dart';
@@ -24,6 +25,7 @@ class ReceiptArgs {
   final String? pinToExecute;
   final int? inquiryId;
   final int? amount;
+  final String? promoCode;
   final PendingPayment? pendingPayment;
 
   const ReceiptArgs({
@@ -31,6 +33,7 @@ class ReceiptArgs {
     this.pinToExecute,
     this.inquiryId,
     this.amount,
+    this.promoCode,
     this.pendingPayment,
   });
 }
@@ -40,6 +43,7 @@ class ReceiptScreen extends ConsumerStatefulWidget {
   final String? pinToExecute;
   final int? inquiryId;
   final int? amount;
+  final String? promoCode;
   final PendingPayment? pendingPayment;
 
   const ReceiptScreen({
@@ -48,6 +52,7 @@ class ReceiptScreen extends ConsumerStatefulWidget {
     this.pinToExecute,
     this.inquiryId,
     this.amount,
+    this.promoCode,
     this.pendingPayment,
   });
 
@@ -118,9 +123,10 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
 
   bool get _isSuccess => _currentTx.status.toLowerCase() == 'success';
 
-  bool get _isFailed =>
-      _currentTx.status.toLowerCase() == 'failed' ||
-      _currentTx.status.toLowerCase() == 'cancelled';
+  bool get _isRefunded => _currentTx.status.toLowerCase() == 'refunded';
+
+  bool get _isFailed => const {'failed', 'failure', 'cancelled', 'refunded'}
+      .contains(_currentTx.status.toLowerCase());
 
   void _showPendingPayment(PendingPayment payment) {
     if (!mounted) return;
@@ -188,6 +194,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
         customerNumber: attempt.preview.customerNumber,
         inquiryId: attempt.inquiryId,
         amount: attempt.amount,
+        promoCode: attempt.preview.promoCode ?? widget.promoCode,
         pin: pin,
         idempotencyKey: attempt.key,
         beforeSubmit: scope == null ? null : () async {
@@ -213,7 +220,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
         return;
       }
       final code = error is AppException ? error.code : null;
-      final serverRejected = preparedToSubmit && const {
+      final serverRejected = preparedToSubmit && (const {
         'INQUIRY_REQUIRED',
         'INQUIRY_EXPIRED',
         'INQUIRY_AMOUNT_MISMATCH',
@@ -222,7 +229,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
         'PRODUCT_NOT_FOUND',
         'PRODUCT_INACTIVE',
         'VALIDATION_ERROR',
-      }.contains(code);
+      }.contains(code) || PromoErrorMapper.isPromoErrorCode(code));
       if (persisted && scope != null && serverRejected) {
         await _clearRecovery(store, scope, attempt.key);
       }
@@ -359,7 +366,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
   Widget build(BuildContext context) {
     final sn = _currentTx.effectiveSerialNumber;
     final isPlnToken = _currentTx.isPlnToken;
-    final hasSn = sn.isNotEmpty && sn != '-' && (!isPlnToken || _isSuccess);
+    final hasSn = sn != '-';
 
     return Scaffold(
       backgroundColor: AppColors.bgLight,
@@ -443,7 +450,8 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
 
                     const SizedBox(height: 4),
 
-                    // Nominal Pembayaran
+                    if (_isFailed)
+                      Text('Total pesanan', style: AppTypography.bodySmall),
                     Text(
                       CurrencyFormatter.clean(_currentTx.sellPriceDisplay),
                       style: AppTypography.displayMedium.copyWith(
@@ -469,11 +477,25 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
                       'No. Referensi Transaksi',
                       _currentTx.displayId,
                     ),
-                    if (_currentTx.providerRef != null &&
+                    if (_isSuccess &&
+                        _currentTx.providerRef != null &&
                         _currentTx.providerRef!.isNotEmpty &&
                         _currentTx.providerRef != '-' &&
                         _currentTx.providerRef != sn)
                       _buildRow('No. Ref Supplier', _currentTx.providerRef!),
+                    if (_currentTx.promoCode != null &&
+                        _currentTx.promoCode!.isNotEmpty)
+                      _buildRow('Kode Promo', _currentTx.promoCode!),
+                    if (_currentTx.discountCents > 0)
+                      _buildRow(
+                        'Diskon Promo',
+                        '- ${CurrencyFormatter.clean(_currentTx.discountDisplay.isNotEmpty ? _currentTx.discountDisplay : CurrencyFormatter.formatCents(_currentTx.discountCents))}',
+                      ),
+                    if (_currentTx.cashbackCents > 0)
+                      _buildRow(
+                        'Cashback',
+                        '+ ${CurrencyFormatter.clean(_currentTx.cashbackDisplay.isNotEmpty ? _currentTx.cashbackDisplay : CurrencyFormatter.formatCents(_currentTx.cashbackCents))}',
+                      ),
 
                     const SizedBox(height: 18),
                     const DashedDivider(color: Color(0xFFCBD5E1), dashWidth: 5, dashSpace: 4),
@@ -499,7 +521,9 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
                           ? 'Hasil pembayaran belum diterima. Percobaan ini bisa dilanjutkan dari Beranda atau Riwayat.'
                           : _isProcessing
                           ? 'Transaksi Anda aman. Anda dapat menutup halaman ini kapan saja dan memantau statusnya di menu Riwayat.'
-                          : 'Simpan bukti transaksi ini sebagai tanda terima yang sah.',
+                          : _isSuccess
+                          ? 'Simpan struk ini sebagai bukti transaksi.'
+                          : 'Simpan nomor referensi jika kamu perlu menghubungi bantuan.',
                       textAlign: TextAlign.center,
                       style: AppTypography.bodySmall.copyWith(fontSize: 11),
                     ),
@@ -613,7 +637,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
       return Text('Transaksi Berhasil!', style: AppTypography.titleLarge);
     } else if (_isFailed) {
       return Text(
-        'Transaksi Gagal',
+        _isRefunded ? 'Dana Dikembalikan' : 'Transaksi Gagal',
         style: AppTypography.titleLarge.copyWith(color: AppColors.error),
       );
     } else {
@@ -667,7 +691,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
   }
 
   Widget _buildFailedBox() {
-    final reason = _currentTx.failureReason ?? 'Terjadi kendala saat memproses pesanan.';
+    final reason = _currentTx.failureReason?.trim();
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
@@ -684,7 +708,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
               Icon(Icons.info_outline, size: 16, color: AppColors.error),
               const SizedBox(width: 8),
               Text(
-                'Keterangan Kegagalan',
+                _isRefunded ? 'Pengembalian Dana' : 'Keterangan Kegagalan',
                 style: AppTypography.bodySmall.copyWith(
                   fontWeight: FontWeight.w700,
                   color: AppColors.error,
@@ -694,12 +718,16 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> with SingleTicker
           ),
           const SizedBox(height: 6),
           Text(
-            reason,
+            reason != null && reason.isNotEmpty && reason != '-'
+                ? reason
+                : _isRefunded
+                ? 'Dana transaksi sudah dikembalikan ke saldo FillBill.'
+                : 'Pesanan tidak berhasil diproses.',
             style: AppTypography.bodySmall.copyWith(color: AppColors.error, fontSize: 12),
           ),
           const SizedBox(height: 4),
           Text(
-            'Saldo Anda tidak terpotong (atau otomatis dikembalikan).',
+            'Cek riwayat mutasi di menu Dompet untuk melihat perubahan saldo.',
             style: AppTypography.bodySmall.copyWith(
               color: AppColors.textPrimary,
               fontWeight: FontWeight.w600,

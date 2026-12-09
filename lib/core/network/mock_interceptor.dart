@@ -139,17 +139,134 @@ class MockInterceptor extends Interceptor {
       };
     }
 
+    if (path == '/promos' && method == 'GET') {
+      return {
+        'success': true,
+        'data': [
+          {
+            'id': 1,
+            'code': 'HEMAT5K',
+            'name': 'Potongan Langsung Rp 5.000',
+            'description': 'Diskon langsung Rp 5.000 untuk transaksi minimal Rp 10.000.',
+            'type': 'discount',
+            'value_type': 'fixed',
+            'value': 500000,
+            'value_display': 'Rp 5.000',
+            'max_discount': null,
+            'max_discount_display': null,
+            'min_transaction': 1000000,
+            'min_transaction_display': 'Rp 10.000',
+            'remaining_quota': 120,
+            'per_user_limit': 3,
+            'target_category_id': null,
+            'target_category_name': null,
+            'starts_at': DateTime.now().subtract(const Duration(days: 5)).toIso8601String(),
+            'ends_at': DateTime.now().add(const Duration(days: 30)).toIso8601String(),
+          },
+          {
+            'id': 2,
+            'code': 'CASHBACK10',
+            'name': 'Cashback Saldo 10%',
+            'description': 'Dapatkan cashback 10% hingga Rp 15.000 ke saldo FillBill.',
+            'type': 'cashback',
+            'value_type': 'percentage',
+            'value': 1000,
+            'value_display': '10%',
+            'max_discount': 1500000,
+            'max_discount_display': 'Rp 15.000',
+            'min_transaction': 2000000,
+            'min_transaction_display': 'Rp 20.000',
+            'remaining_quota': 50,
+            'per_user_limit': 2,
+            'target_category_id': null,
+            'target_category_name': null,
+            'starts_at': DateTime.now().subtract(const Duration(days: 2)).toIso8601String(),
+            'ends_at': DateTime.now().add(const Duration(days: 15)).toIso8601String(),
+          },
+        ],
+      };
+    }
+
+    if (path == '/promos/validate' &&
+        method == 'POST' &&
+        body is Map<String, dynamic>) {
+      final code = (body['promo_code']?.toString() ?? '').trim().toUpperCase();
+      final amount = (body['amount'] as num?)?.toInt() ?? 1000000;
+      if (code == 'EXPIRED') {
+        return {
+          'success': false,
+          'error_code': 'PROMO_EXPIRED',
+          'message': 'Masa berlaku promo ini sudah berakhir.',
+        };
+      }
+      if (code != 'HEMAT5K' && code != 'CASHBACK10') {
+        return {
+          'success': false,
+          'error_code': 'PROMO_NOT_FOUND',
+          'message': 'Kode promo tidak ditemukan.',
+        };
+      }
+      final isDiscount = code == 'HEMAT5K';
+      if (isDiscount && amount < 1000000) {
+        return {
+          'success': false,
+          'error_code': 'PROMO_MIN_TRANSACTION',
+          'message': 'Minimal transaksi Rp 10.000 untuk promo ini.',
+        };
+      }
+      if (!isDiscount && amount < 2000000) {
+        return {
+          'success': false,
+          'error_code': 'PROMO_MIN_TRANSACTION',
+          'message': 'Minimal transaksi Rp 20.000 untuk promo ini.',
+        };
+      }
+      final discount = isDiscount ? 500000 : 0;
+      final cashback = isDiscount ? 0 : (amount * 0.1).round().clamp(0, 1500000);
+      final finalPay = (amount - discount).clamp(0, amount);
+      return {
+        'success': true,
+        'data': {
+          'promo': {
+            'id': isDiscount ? 1 : 2,
+            'code': code,
+            'name': isDiscount ? 'Potongan Langsung Rp 5.000' : 'Cashback Saldo 10%',
+            'type': isDiscount ? 'discount' : 'cashback',
+            'value_type': isDiscount ? 'fixed' : 'percentage',
+            'value': isDiscount ? 500000 : 1000,
+            'value_display': isDiscount ? 'Rp 5.000' : '10%',
+            'min_transaction': isDiscount ? 1000000 : 2000000,
+            'min_transaction_display': isDiscount ? 'Rp 10.000' : 'Rp 20.000',
+          },
+          'original_price': amount,
+          'original_price_display': CurrencyFormatter.formatCents(amount),
+          'discount': discount,
+          'discount_display': CurrencyFormatter.formatCents(discount),
+          'cashback': cashback,
+          'cashback_display': CurrencyFormatter.formatCents(cashback),
+          'final_pay': finalPay,
+          'final_pay_display': CurrencyFormatter.formatCents(finalPay),
+        },
+      };
+    }
+
     if (path == '/transactions' &&
         method == 'POST' &&
         body is Map<String, dynamic>) {
       final amount = body['amount'] as int? ?? 0;
       final sku = body['sku_code']?.toString() ?? '';
+      final promoCode = body['promo_code']?.toString();
       final demoFee = switch (sku) {
         'PLNPOST' || 'PDAM_KOTA' || 'BPJSKES' => 250000,
         'DNAPOPEN' || 'GOPAYOPEN' || 'OVOOPEN' || 'SPAYOPEN' || 'LINKAJAOPEN' => 100000,
         _ => 0,
       };
-      final sellPrice = amount + demoFee;
+      final baseSellPrice = amount + demoFee;
+      final discount = promoCode?.toUpperCase() == 'HEMAT5K' ? 500000 : 0;
+      final cashback = promoCode?.toUpperCase() == 'CASHBACK10'
+          ? (baseSellPrice * 0.1).round().clamp(0, 1500000)
+          : 0;
+      final sellPrice = (baseSellPrice - discount).clamp(0, baseSellPrice);
       return {
         'success': true,
         'message': 'Transaksi Berhasil Diproses',
@@ -162,6 +279,11 @@ class MockInterceptor extends Interceptor {
           'amount_display': CurrencyFormatter.formatCents(amount),
           'sell_price_cents': sellPrice,
           'sell_price_display': CurrencyFormatter.formatCents(sellPrice),
+          if (promoCode != null && promoCode.isNotEmpty) 'promo_code': promoCode.toUpperCase(),
+          'discount': discount,
+          'discount_display': CurrencyFormatter.formatCents(discount),
+          'cashback': cashback,
+          'cashback_display': CurrencyFormatter.formatCents(cashback),
           'status': 'success',
           if (RegExp(r'^PLN[-_]?(?:TOKEN|PRE|[0-9])').hasMatch(sku))
             'serial_number': '1234-5678-9012-3456-7890',
@@ -209,7 +331,7 @@ class MockInterceptor extends Interceptor {
               'code': 'tagihan_listrik',
               'icon_url': null,
             },
-            {'id': 5, 'name': 'E-Money', 'code': 'emoney', 'icon_url': null},
+            {'id': 5, 'name': 'E-Wallet', 'code': 'emoney', 'icon_url': null},
             {'id': 6, 'name': 'PDAM Air', 'code': 'pdam', 'icon_url': null},
           ],
           'recent_transactions': [

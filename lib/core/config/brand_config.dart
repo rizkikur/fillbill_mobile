@@ -63,7 +63,7 @@ class BrandConfig {
   // 1. IDENTITAS BRAND (NAMA & SLOGAN)
   // ==========================================
   static String appName = 'FillBill';
-  static String appTagline = 'Financial-grade PPOB & Payment Engine';
+  static String appTagline = 'Bayar Tagihan Jadi Ringan';
   static String companyName = 'PT Xymetri Teknologi Indonesia';
   static String csWhatsApp = '6281234567890';
   static String supportEmail = 'support@fillbill.com';
@@ -71,9 +71,8 @@ class BrandConfig {
   // ==========================================
   // 2. LOGO APLIKASI
   // ==========================================
-  // Jika Anda punya file gambar logo PNG/SVG sendiri di folder assets:
-  // Isikan path-nya di sini (misal: 'assets/images/logo.png').
-  // Jika null/kosong, aplikasi otomatis memakai vector emblem modern bawaan.
+  static const logoAsset = 'assets/images/fillbill-mark.png';
+  static const logoOnDarkAsset = 'assets/images/fillbill-mark-on-dark.png';
   static String? customLogoAsset;
 
   // ==========================================
@@ -112,7 +111,7 @@ class BrandConfig {
   /// Helper untuk mereset ke tema asli FillBill
   static void resetToDefault() {
     appName = 'FillBill';
-    appTagline = 'Financial-grade PPOB & Payment Engine';
+    appTagline = 'Bayar Tagihan Jadi Ringan';
     fontFamily = 'Plus Jakarta Sans';
     primaryColor = const Color(0xFF0D2137);
     accentColor = const Color(0xFF10B981);

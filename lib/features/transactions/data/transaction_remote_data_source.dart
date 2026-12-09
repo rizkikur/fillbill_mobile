@@ -14,6 +14,7 @@ abstract class TransactionRemoteDataSource {
     required String customerNumber,
     int? inquiryId,
     int? amount,
+    String? promoCode,
     required String idempotencyKey,
     required String pinToken,
   });
@@ -78,6 +79,7 @@ class TransactionRemoteDataSourceImpl implements TransactionRemoteDataSource {
     required String customerNumber,
     int? inquiryId,
     int? amount,
+    String? promoCode,
     required String idempotencyKey,
     required String pinToken,
   }) async {
@@ -90,6 +92,9 @@ class TransactionRemoteDataSourceImpl implements TransactionRemoteDataSource {
     }
     if (amount != null && amount > 0) {
       data['amount'] = amount;
+    }
+    if (promoCode != null && promoCode.trim().isNotEmpty) {
+      data['promo_code'] = promoCode.trim();
     }
 
     final res = await _client.post(

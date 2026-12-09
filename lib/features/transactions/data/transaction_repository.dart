@@ -47,6 +47,7 @@ class TransactionRepository {
     required String customerNumber,
     int? inquiryId,
     int? amount,
+    String? promoCode,
     required String idempotencyKey,
     required String pinToken,
   }) async {
@@ -58,6 +59,7 @@ class TransactionRepository {
       customerNumber: customerNumber,
       inquiryId: inquiryId,
       amount: amount,
+      promoCode: promoCode,
       idempotencyKey: idempotencyKey,
       pinToken: pinToken,
     );

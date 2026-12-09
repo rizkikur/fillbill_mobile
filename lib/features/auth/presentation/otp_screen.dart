@@ -148,7 +148,8 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                         onPressed: isLoading
                             ? null
                             : () {
-                                ref.read(authNotifierProvider.notifier).submitPhone(phone);
+                                setState(() => _enteredCode = '');
+                                ref.read(authNotifierProvider.notifier).resendOtp();
                               },
                         child: Text(
                           'Kirim Ulang Kode OTP',

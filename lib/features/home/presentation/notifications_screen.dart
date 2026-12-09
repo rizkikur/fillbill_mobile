@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/config/mockup_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/widgets/state_views.dart';
 
-class NotificationsScreen extends StatefulWidget {
+class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
 
   @override
-  State<NotificationsScreen> createState() => _NotificationsScreenState();
+  ConsumerState<NotificationsScreen> createState() => _NotificationsScreenState();
 }
 
-class _NotificationsScreenState extends State<NotificationsScreen> with SingleTickerProviderStateMixin {
+class _NotificationsScreenState extends ConsumerState<NotificationsScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   int _activeTabIndex = 0;
 
@@ -86,7 +89,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> with SingleTi
       'targetRoute': '/transaction/bill?service=pdam',
       'terms': [
         'Pemeliharaan hanya berdampak pada layanan inquiry dan bayar tagihan air PDAM.',
-        'Transaksi Pulsa, Paket Data, Token Listrik, dan E-Money beroperasi normal tanpa kendala.',
+        'Transaksi Pulsa, Paket Data, Token Listrik, dan E-Wallet beroperasi normal tanpa kendala.',
         'Untuk kendala transaksi, hubungi Customer Care melalui menu Profil.',
       ],
     },
@@ -127,7 +130,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> with SingleTi
 
   @override
   Widget build(BuildContext context) {
-    final unreadCount = _notifications.where((n) => n['isRead'] == false).length;
+    final isDemo = ref.watch(mockupModeProvider);
+    final unreadCount = isDemo
+        ? _notifications.where((n) => n['isRead'] == false).length
+        : 0;
 
     return Scaffold(
       backgroundColor: AppColors.bgLight,
@@ -188,7 +194,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> with SingleTi
                   text: unreadCount > 0 ? 'Notifikasi ($unreadCount)' : 'Notifikasi',
                 ),
                 Tab(
-                  text: 'Pesan (${_promos.length})',
+                  text: isDemo ? 'Pesan (${_promos.length})' : 'Pesan',
                 ),
               ],
             ),
@@ -198,10 +204,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> with SingleTi
           Expanded(
             child: TabBarView(
               controller: _tabController,
-              children: [
-                _buildNotificationsList(),
-                _buildPromosList(),
-              ],
+              children: isDemo
+                  ? [_buildNotificationsList(), _buildPromosList()]
+                  : const [
+                      EmptyDataView(
+                        title: 'Notifikasi transaksi belum tersedia',
+                        message: 'Cek status pembayaran di menu Riwayat.',
+                        icon: Icons.notifications_off_outlined,
+                      ),
+                      EmptyDataView(
+                        title: 'Kotak masuk pesan belum tersedia',
+                        message: 'Promo yang berlaku bisa dicek saat checkout.',
+                      ),
+                    ],
             ),
           ),
         ],

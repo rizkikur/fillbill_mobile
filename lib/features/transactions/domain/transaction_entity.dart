@@ -13,6 +13,11 @@ class TransactionEntity {
   final String? providerRef; // Referensi supplier (ref_id)
   final String? serialNumber; // Nomor Seri riil / Token PLN (20 digit)
   final String? failureReason;
+  final String? promoCode;
+  final int discountCents;
+  final String discountDisplay;
+  final int cashbackCents;
+  final String cashbackDisplay;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -31,6 +36,11 @@ class TransactionEntity {
     this.providerRef,
     this.serialNumber,
     this.failureReason,
+    this.promoCode,
+    this.discountCents = 0,
+    this.discountDisplay = '',
+    this.cashbackCents = 0,
+    this.cashbackDisplay = '',
     this.createdAt,
     this.updatedAt,
   });
@@ -48,6 +58,7 @@ class TransactionEntity {
   bool get isPlnToken => _isPlnToken(skuCode, productName, productCategoryCode);
 
   String get effectiveSerialNumber {
+    if (status.trim().toLowerCase() != 'success') return '-';
     final serial = serialNumber?.trim();
     if (isPlnToken) {
       final digits = serial?.replaceAll(RegExp(r'[\s-]'), '');
@@ -55,8 +66,7 @@ class TransactionEntity {
           ? serial!
           : '-';
     }
-    if (serial != null && serial.isNotEmpty && serial != '-') return serial;
-    return providerRef ?? '-';
+    return serial == null || serial.isEmpty ? '-' : serial;
   }
 
   factory TransactionEntity.fromJson(Map<String, dynamic> json) {
@@ -92,6 +102,11 @@ class TransactionEntity {
               ? null
               : json['serial_no'] as String? ?? json['token'] as String?),
       failureReason: json['failure_reason'] as String?,
+      promoCode: json['promo_code']?.toString(),
+      discountCents: (json['discount'] as num?)?.toInt() ?? 0,
+      discountDisplay: json['discount_display']?.toString() ?? '',
+      cashbackCents: (json['cashback'] as num?)?.toInt() ?? 0,
+      cashbackDisplay: json['cashback_display']?.toString() ?? '',
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
       updatedAt: json['updated_at'] != null ? DateTime.tryParse(json['updated_at'].toString()) : null,
     );
@@ -111,6 +126,11 @@ class TransactionEntity {
     String? providerRef,
     String? serialNumber,
     String? failureReason,
+    String? promoCode,
+    int? discountCents,
+    String? discountDisplay,
+    int? cashbackCents,
+    String? cashbackDisplay,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -129,6 +149,11 @@ class TransactionEntity {
       providerRef: providerRef ?? this.providerRef,
       serialNumber: serialNumber ?? this.serialNumber,
       failureReason: failureReason ?? this.failureReason,
+      promoCode: promoCode ?? this.promoCode,
+      discountCents: discountCents ?? this.discountCents,
+      discountDisplay: discountDisplay ?? this.discountDisplay,
+      cashbackCents: cashbackCents ?? this.cashbackCents,
+      cashbackDisplay: cashbackDisplay ?? this.cashbackDisplay,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

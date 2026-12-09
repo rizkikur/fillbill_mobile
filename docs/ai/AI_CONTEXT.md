@@ -58,8 +58,8 @@ fillbill_mobile/
   - `presentation/`: Riverpod notifiers, screens, widgets, and state objects.
 - **Idempotent Financial Mutations**: Purchase and top-up repositories create and retain a UUID key per unresolved intent and send `Idempotency-Key`. The interceptor is a fallback for transaction/top-up POSTs, not a blanket rule for every mutation. See `docs/ai/API_REFERENCE.md`.
 - **Environment and Mock Boundary**: Debug uses the local development API and may enable the global mock mode. Profile/Release uses production configuration; mock preferences are cleared and mock mode is unavailable. Production requires an explicit HTTPS `API_BASE_URL`; there is no confirmed production URL yet.
-- **Saved Favorites API**: Laravel exposes authenticated, per-user favorite-number CRUD at `/api/v1/favorites` for supported PPOB services. API contract is documented in `docs/ai/API_REFERENCE.md`; Flutter integration is a separate client feature.
-- **Stateful Navigation Shell**: Bottom navigation tabs (Home, History, Wallet, Profile) run inside `StatefulShellRoute.indexedStack` with a custom floating quick-action button triggering `QuickTopUpSheet`.
+- **Saved Favorites API**: Laravel exposes authenticated, per-user favorite-number CRUD at `/api/v1/favorites`. Flutter exposes management by service in Profile → Nomor Favorit. Top Up E-Wallet also lets users select a saved destination. See `docs/ai/API_REFERENCE.md`.
+- **Stateful Navigation Shell**: Bottom navigation tabs (Home, History, Wallet, Profile) run inside `StatefulShellRoute.indexedStack` with a custom floating quick-action button triggering `QuickTopUpSheet`. The navigation bar has a 56 dp center scoop under the button.
 - **UI Versioning**: Keep V1 and V2 as presentation variants over the same feature logic, providers, repositories, and API contracts. The Laravel admin dashboard pilot uses `/office/dashboard?ui=v2`; see `docs/ai/UI_V2_MIGRATION_MAP.md` before extending either UI.
 
 ## 6. Critical Business Rules

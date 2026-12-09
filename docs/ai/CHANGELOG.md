@@ -3,9 +3,20 @@
 All notable changes and documentation updates for the FillBill Mobile project knowledge base are recorded here.
 
 ## Unreleased
+### Changed
+- Use the same paginated favorite cards, loading placeholders, and centered empty state on the E-Wallet screen and in Profile.
+- Label the e-wallet service as E-Wallet on Home and in the transaction screen.
+- Load saved favorites in pages and display inline cards for loading, empty results, and retry.
+- Match the Profile favorites list and add/edit form to the Fill Bill Stitch reference, including search, flat category chips, destination cards, and fixed bottom actions.
+- Replace the Profile theme customization menu with Nomor Favorit, which manages saved destinations by service.
+- Deepen the bottom navigation's center scoop from 26 dp to 56 dp and lower the quick top-up button by 12 dp.
+
 ### Added
+- Add saved e-wallet destinations with per-account listing, selection, and management through the Laravel Favorites API.
+- Use the Android and iOS system contact pickers to fill destination numbers for prepaid airtime, data packages, and e-wallet top-ups.
 - Document Debug-only mock behavior, fail-closed HTTPS production API configuration, mandatory Android release identity/signing, and current cross-project release gates.
 - Replace outdated auth, inquiry, transaction, recovery, top-up, and idempotency API notes with the current Flutter/Laravel contracts.
+- Record the 2026-12-01 local release-readiness snapshot: Laravel 425 passing tests, Dart analysis without errors/warnings, and Flutter/device verification still pending.
 - Record the Stitch screen inventory and UI V1/V2 migration boundaries for the Laravel admin and Flutter app.
 - Document the Laravel authenticated favorites API (`/api/v1/favorites`), supported service slugs, request fields, duplicate behavior, and pagination.
 - Clarify the live dashboard balance loading state, strengthen selected top-up channel feedback, and raise the quick top-up action above the bottom bar.
@@ -16,7 +27,19 @@ All notable changes and documentation updates for the FillBill Mobile project kn
 - Document the Laravel BPJS sandbox SKU and its successful, rejected, and pending test numbers.
 
 ### Fixed
-- Keep one app-wide Mockup switch in Profile; PLN now shows the active mode without a second control.
+- Let the E-Wallet destination form scroll when the keyboard reduces the available height.
+- Keep the service and provider dropdowns in the favorite form within the screen margins on narrow devices.
+- Use the FillBill monogram across app and launcher icons, and match the Stitch Clean Logo splash layout with the FillBill navy and emerald palette.
+- Remove quick-login fixtures and route completed onboarding through sign-in. Reopen Home only after validating a returning session.
+- Keep OTP resends and failed verification on the current OTP step.
+- Remove the redundant dashboard request on the first Home frame.
+- Keep the Wallet balance and ledger visible by giving the inline Top Up button a finite minimum width under the app theme.
+- Open PLN token confirmation immediately and load customer details in the sheet. Enable payment after a successful inquiry and offer retry on failure.
+- Show serial numbers only for successful transactions and surface failure details and wallet guidance on failed receipts.
+- Fix Android Gradle script compilation for debug builds by importing the Java types used by release validation.
+- Limit startup preference and onboarding storage operations to two seconds. A failed cold-start onboarding read opens sign-in, and an unavailable saved token is treated as an unauthenticated session.
+- Keep sample inbox messages and payment notifications in Debug demo mode. Live inbox tabs now display availability information.
+- Keep the app-wide Mockup switch in Profile and remove the mode banner from both PLN tabs.
 - Prevent a second live top-up from being created while a different top-up remains unconfirmed; resolve the existing intent by status or idempotent replay.
 - Restore unconfirmed receipt payments across restarts with account-scoped secure storage, a Laravel status lookup, and the original idempotency key.
 - Use live e-wallet catalog SKUs and account inquiry, enforce open-amount limits on Laravel, and bind the quoted fee to the inquiry. Non-Debug builds select production configuration; the API endpoint must now be explicitly provisioned.

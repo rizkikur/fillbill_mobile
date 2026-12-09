@@ -18,6 +18,7 @@ import 'package:fillbill_mobile/features/transactions/presentation/receipt_scree
 import 'package:fillbill_mobile/features/transactions/presentation/transaction_notifier.dart';
 import 'package:fillbill_mobile/features/wallet/data/wallet_remote_data_source.dart';
 import 'package:fillbill_mobile/features/wallet/data/wallet_repository.dart';
+import 'package:fillbill_mobile/features/wallet/data/topup_recovery_store.dart';
 import 'package:fillbill_mobile/features/wallet/presentation/wallet_notifier.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -56,6 +57,7 @@ class _Storage extends SecureStorageService {
   int reads = 0;
   Completer<String?>? pendingToken;
   final tokenReadStarted = Completer<void>();
+  final pendingPayments = <String, String>{};
 
   @override
   Future<String?> getAuthToken() async {
@@ -63,6 +65,20 @@ class _Storage extends SecureStorageService {
     if (!tokenReadStarted.isCompleted) tokenReadStarted.complete();
     final pending = pendingToken;
     return pending == null ? token : await pending.future;
+  }
+
+  @override
+  Future<String?> readPendingPayment(String scope) async =>
+      pendingPayments[scope];
+
+  @override
+  Future<void> savePendingPayment(String scope, String value) async {
+    pendingPayments[scope] = value;
+  }
+
+  @override
+  Future<void> clearPendingPayment(String scope) async {
+    pendingPayments.remove(scope);
   }
 }
 
@@ -241,12 +257,12 @@ void main() {
         ),
       );
       ResponseBody json(String body, int status) => ResponseBody.fromString(
-        body,
-        status,
-        headers: {
-          Headers.contentTypeHeader: [Headers.jsonContentType],
-        },
-      );
+            body,
+            status,
+            headers: {
+              Headers.contentTypeHeader: [Headers.jsonContentType],
+            },
+          );
       var payments = 0;
       final adapter = _RecordingAdapter(
         onFetch: (request) {
@@ -279,11 +295,11 @@ void main() {
       addTearDown(notifier.dispose);
 
       Future<TransactionEntity> submit() => notifier.submitPayment(
-        skuCode: 'TLS-10000',
-        customerNumber: '081234567899',
-        pin: '123456',
-        idempotencyKey: 'same-payment-key',
-      );
+            skuCode: 'TLS-10000',
+            customerNumber: '081234567899',
+            pin: '123456',
+            idempotencyKey: 'same-payment-key',
+          );
 
       await expectLater(submit(), throwsA(isA<PaymentOutcomeUnknown>()));
       final recovered = await submit();
@@ -311,8 +327,8 @@ void main() {
         ),
       );
       List<ProductEntity> catalog(String sku) => [
-        ProductEntity.fromJson({'id': 1, 'sku_code': sku, 'name': 'Pulsa'}),
-      ];
+            ProductEntity.fromJson({'id': 1, 'sku_code': sku, 'name': 'Pulsa'}),
+          ];
       final client = DioClient(storageService: _Storage());
       final repo = _PendingCatalogRepository(
         ProductRemoteDataSourceImpl(client),
@@ -352,12 +368,12 @@ void main() {
         ),
       );
       ResponseBody json(String body, int status) => ResponseBody.fromString(
-        body,
-        status,
-        headers: {
-          Headers.contentTypeHeader: [Headers.jsonContentType],
-        },
-      );
+            body,
+            status,
+            headers: {
+              Headers.contentTypeHeader: [Headers.jsonContentType],
+            },
+          );
       var posts = 0;
       var status = 'pending';
       const detail = '{"id":83,"amount":5000000,"status":"pending"}';
@@ -392,9 +408,14 @@ void main() {
         },
       );
       final dio = Dio()..httpClientAdapter = adapter;
-      final client = DioClient(dio: dio, storageService: _Storage());
+      final storage = _Storage();
+      final client = DioClient(dio: dio, storageService: storage);
       final repo = WalletRepository(WalletRemoteDataSourceImpl(client));
-      final notifier = WalletNotifier(repo);
+      final notifier = WalletNotifier(
+        repo,
+        TopupRecoveryStore(storage),
+        'test-account',
+      );
       addTearDown(dio.close);
       addTearDown(notifier.dispose);
       await notifier.stream.firstWhere(
@@ -407,9 +428,8 @@ void main() {
       final recovered = await notifier.proceedTopup();
       expect(recovered?.id, 83);
       expect(recovered?.isPaid, isFalse);
-      final initialRequests = adapter.requests
-          .where((r) => r.method == 'POST')
-          .toList();
+      final initialRequests =
+          adapter.requests.where((r) => r.method == 'POST').toList();
       expect(initialRequests, hasLength(2));
       expect(
         initialRequests.first.headers['Idempotency-Key'],

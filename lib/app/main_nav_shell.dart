@@ -99,7 +99,7 @@ class MainNavShell extends StatelessWidget {
 
             // Elevated Floating Center Button (Floating in the Scoop)
             Positioned(
-              top: -14,
+              top: -2,
               child: _buildCenterFloatingActionButton(context),
             ),
           ],
@@ -274,7 +274,7 @@ class CurvedScoopPainter extends CustomPainter {
     final path = Path();
     final centerX = size.width / 2;
     const notchRadius = 38.0;
-    const notchDepth = 26.0;
+    const notchDepth = 56.0;
 
     // Start from top-left
     path.moveTo(0, 0);

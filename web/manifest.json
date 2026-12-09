@@ -1,11 +1,11 @@
 {
-    "name": "fillbill_mobile",
-    "short_name": "fillbill_mobile",
+    "name": "FillBill Mobile",
+    "short_name": "FillBill",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0D2137",
+    "theme_color": "#0D2137",
+    "description": "Bayar Tagihan Jadi Ringan",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

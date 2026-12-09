@@ -1,5 +1,8 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fillbill_mobile/features/transactions/domain/transaction_entity.dart';
+import 'package:fillbill_mobile/features/transactions/presentation/receipt_screen.dart';
 import 'package:fillbill_mobile/features/wallet/domain/wallet_entity.dart';
 
 void main() {
@@ -48,6 +51,7 @@ void main() {
 
     test('PLN token requires the canonical 20-digit serial number', () {
       final json = {
+        'status': 'success',
         'product': {
           'name': 'Listrik Prabayar',
           'sku_code': 'DEMO',
@@ -71,6 +75,55 @@ void main() {
         }).effectiveSerialNumber,
         '3797-4760-0161-1083-4669',
       );
+    });
+
+    test('Only a successful order can expose a serial number', () {
+      final tx = TransactionEntity.fromJson({
+        'sku_code': 'TSEL10K',
+        'status': 'failed',
+        'provider_ref': '3',
+        'serial_number': '3',
+      });
+
+      for (final status in ['failed', 'cancelled', 'refunded', 'processing']) {
+        expect(tx.copyWith(status: status).effectiveSerialNumber, '-');
+      }
+      final success = TransactionEntity.fromJson({
+        'sku_code': 'TSEL10K',
+        'status': 'success',
+        'provider_ref': '3',
+      });
+      expect(success.effectiveSerialNumber, '-');
+      expect(success.copyWith(serialNumber: ' 12345678 ').effectiveSerialNumber,
+          '12345678');
+    });
+
+    testWidgets('Failed airtime receipt shows the reason and hides the SN', (
+      tester,
+    ) async {
+      final tx = TransactionEntity.fromJson({
+        'id': 101,
+        'reference_no': 'TRX-101',
+        'sku_code': 'TSEL10K',
+        'product_name': 'Telkomsel Pulsa 10.000',
+        'customer_number': '081380312001',
+        'sell_price_display': 'Rp 10.750',
+        'status': 'failed',
+        'provider_ref': '3',
+        'failure_reason': 'Nomor tujuan tidak valid.',
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(child: MaterialApp(home: ReceiptScreen(transaction: tx))),
+      );
+
+      expect(find.text('Transaksi Gagal'), findsOneWidget);
+      expect(find.text('Total pesanan'), findsOneWidget);
+      expect(find.text('Nomor tujuan tidak valid.'), findsOneWidget);
+      expect(find.text('TRX-101'), findsOneWidget);
+      expect(find.text('3'), findsNothing);
+      expect(find.text('NOMOR SERI / SN'), findsNothing);
+      expect(find.text('No. Ref Supplier'), findsNothing);
     });
 
     test('InquiryEntity serialization', () {

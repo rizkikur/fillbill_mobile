@@ -4,6 +4,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../constants/storage_keys.dart';
 
 class SecureStorageService {
+  static const startupTimeout = Duration(seconds: 2);
+
   final FlutterSecureStorage _storage;
 
   SecureStorageService([FlutterSecureStorage? storage])

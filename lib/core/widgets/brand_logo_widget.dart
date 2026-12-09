@@ -19,22 +19,21 @@ class BrandLogoWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget logoIcon;
-
-    if (BrandConfig.customLogoAsset != null) {
-      logoIcon = ClipRRect(
-        borderRadius: BorderRadius.circular(size * 0.22),
-        child: Image.asset(
-          BrandConfig.customLogoAsset!,
-          width: size,
-          height: size,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) => _buildVectorLogo(),
-        ),
-      );
-    } else {
-      logoIcon = _buildVectorLogo();
-    }
+    final customAsset = BrandConfig.customLogoAsset;
+    final logo = Image.asset(
+      customAsset ?? BrandConfig.logoAsset,
+      width: size,
+      height: size,
+      fit: BoxFit.contain,
+      excludeFromSemantics: showText,
+      errorBuilder: (context, error, stackTrace) => _buildVectorLogo(),
+    );
+    final logoIcon = customAsset == null
+        ? logo
+        : ClipRRect(
+            borderRadius: BorderRadius.circular(size * 0.22),
+            child: logo,
+          );
 
     if (!showText) {
       return logoIcon;
@@ -43,8 +42,9 @@ class BrandLogoWidget extends StatelessWidget {
     final effectiveTextColor = textColor ?? AppColors.textPrimary;
 
     final textWidget = Column(
-      crossAxisAlignment:
-          isHorizontal ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+      crossAxisAlignment: isHorizontal
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
@@ -73,21 +73,13 @@ class BrandLogoWidget extends StatelessWidget {
     if (isHorizontal) {
       return Row(
         mainAxisSize: MainAxisSize.min,
-        children: [
-          logoIcon,
-          const SizedBox(width: 12),
-          textWidget,
-        ],
+        children: [logoIcon, const SizedBox(width: 12), textWidget],
       );
     }
 
     return Column(
       mainAxisSize: MainAxisSize.min,
-      children: [
-        logoIcon,
-        const SizedBox(height: 12),
-        textWidget,
-      ],
+      children: [logoIcon, const SizedBox(height: 12), textWidget],
     );
   }
 
@@ -99,10 +91,7 @@ class BrandLogoWidget extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            BrandConfig.primaryColor,
-            BrandConfig.primaryDark,
-          ],
+          colors: [BrandConfig.primaryColor, BrandConfig.primaryDark],
         ),
         borderRadius: BorderRadius.circular(size * 0.24),
         boxShadow: [
@@ -131,4 +120,3 @@ class BrandLogoWidget extends StatelessWidget {
     );
   }
 }
-

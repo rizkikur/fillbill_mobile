@@ -30,41 +30,6 @@ class _PhoneInputScreenState extends ConsumerState<PhoneInputScreen> {
     super.dispose();
   }
 
-  Widget _buildDevChip(String label, String phone) {
-    final cleanDisplay = phone.startsWith('0') ? phone.substring(1) : phone;
-    return InkWell(
-      onTap: () {
-        setState(() {
-          _phoneController.text = cleanDisplay;
-        });
-      },
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: AppColors.surfaceWhite,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppColors.primaryNavy.withValues(alpha: 0.3)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Text(
-          label,
-          style: AppTypography.bodySmall.copyWith(
-            fontWeight: FontWeight.w600,
-            color: AppColors.primaryNavy,
-            fontSize: 11,
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authNotifierProvider);
@@ -72,6 +37,7 @@ class _PhoneInputScreenState extends ConsumerState<PhoneInputScreen> {
     final isLoading = authState.status == AuthStatus.loading;
 
     ref.listen<AuthState>(authNotifierProvider, (previous, next) {
+      if (ModalRoute.of(context)?.isCurrent != true) return;
       if (previous?.status != next.status) {
         if (next.status == AuthStatus.otpSent) {
           context.push('/auth/otp');
@@ -101,50 +67,16 @@ class _PhoneInputScreenState extends ConsumerState<PhoneInputScreen> {
                 ),
                 const SizedBox(height: 32),
 
-                // Dev Account Quick Selector Banner
-                Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.only(bottom: 20),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryNavy.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.primaryNavy.withValues(alpha: 0.15)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.flash_on, size: 16, color: AppColors.accentEmeraldDark),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Pilih Cepat Akun Dev (Production Flow):',
-                            style: AppTypography.bodySmall.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primaryNavy,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _buildDevChip('Budi (Rp 1 Jt)', '081234567890'),
-                          _buildDevChip('Agen Retail (Rp 2.5 Jt)', '081200000002'),
-                          _buildDevChip('Reseller (Rp 5 Jt)', '081300000003'),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'OTP mengikuti kode terbaru dari backend. PIN demo: 123456.',
-                        style: AppTypography.bodySmall.copyWith(fontSize: 11, color: AppColors.textSecondary),
-                      ),
-                    ],
-                  ),
+                Text(
+                  'Masuk atau daftar',
+                  style: AppTypography.displayMedium,
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  'Masukkan nomor WhatsApp untuk menerima kode verifikasi.',
+                  style: AppTypography.bodyMedium,
+                ),
+                const SizedBox(height: 24),
 
                 // Error Banner
                 if (authState.errorMessage != null) ...[
@@ -231,7 +163,7 @@ class _PhoneInputScreenState extends ConsumerState<PhoneInputScreen> {
                       CustomTextField(
                         controller: _nameController,
                         label: 'Nama Lengkap',
-                        hint: 'Contoh: Budi Santoso',
+                        hint: 'Masukkan nama lengkap',
                         validator: (value) {
                           if (isNeedRegistration && (value == null || value.trim().isEmpty)) {
                             return 'Nama lengkap wajib diisi';
@@ -243,7 +175,7 @@ class _PhoneInputScreenState extends ConsumerState<PhoneInputScreen> {
                       CustomTextField(
                         controller: _emailController,
                         label: 'Email (Opsional)',
-                        hint: 'budi@example.com',
+                        hint: 'Masukkan email',
                         keyboardType: TextInputType.emailAddress,
                       ),
                     ],
@@ -271,14 +203,7 @@ class _PhoneInputScreenState extends ConsumerState<PhoneInputScreen> {
                   },
                 ),
 
-                const SizedBox(height: 32),
-                Center(
-                  child: Text(
-                    'Dengan masuk, Anda menyetujui Syarat & Ketentuan FillBill.',
-                    textAlign: TextAlign.center,
-                    style: AppTypography.bodySmall.copyWith(fontSize: 11),
-                  ),
-                ),
+                const SizedBox(height: 24),
               ],
             ),
           ),

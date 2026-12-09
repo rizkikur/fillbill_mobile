@@ -24,6 +24,8 @@ class ApiEndpoints {
   static const String categories = '/products/categories';
   static const String operatorPrefix = '/products/operator-prefix';
   static const String products = '/products';
+  static const String favorites = '/favorites';
+  static String favoriteDetail(int id) => '$favorites/$id';
 
   // Postpaid Inquiry
   static const String inquiry = '/inquiry';
@@ -31,6 +33,10 @@ class ApiEndpoints {
   // Transactions
   static const String transactions = '/transactions';
   static String transactionDetail(int id) => '/transactions/$id';
+
+  // Promos
+  static const String promos = '/promos';
+  static const String validatePromo = '/promos/validate';
 
   // Wallet
   static const String wallet = '/wallet';

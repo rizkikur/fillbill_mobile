@@ -6,7 +6,7 @@
 - **Notifier**: `ProductNotifier` (`productNotifierProvider`)
 
 ## 2. Business Flow & Operator Detection
-1. User enters mobile phone number.
+1. User enters a mobile phone number or selects a number from the system contact picker on Android or iOS. The picker returns the selected number only, and Indonesian mobile numbers are filled in as `08…`.
 2. System detects operator prefix automatically (e.g. `0811`, `0812`, `0852` -> Telkomsel; `0817`, `0818` -> XL; `0896`, `0895` -> Tri).
 3. The catalog filters to match the detected operator.
 4. User toggles between "Pulsa" (regular airtime) and "Paket Data" (internet quota).

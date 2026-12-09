@@ -75,4 +75,4 @@ After returning from the payment gateway, the app confirms top-up status with La
 
 ## Favorites
 
-Laravel exposes authenticated per-user CRUD at `/favorites` (list, create, update, delete). The Flutter client does not yet integrate this API; do not treat local hardcoded shortcuts as persisted favorites.
+Laravel exposes authenticated per-user CRUD at `/favorites`. Profile → Nomor Favorit and the e-wallet transaction screen load 20 items at a time and request the next page near the end of the list. The e-wallet screen sends `service=emoney`. In Profile, search and category filters load remaining pages as needed. Both lists use `meta.last_page` and `meta.total`. Flutter creates favorites with `POST /favorites`, edits them with `PATCH /favorites/{id}`, and removes them with `DELETE /favorites/{id}`. A favorite includes a destination number or ID, an optional label, and a provider code when applicable. Laravel reports duplicate destinations for the same service and provider with `FAVORITE_ALREADY_EXISTS` (409).

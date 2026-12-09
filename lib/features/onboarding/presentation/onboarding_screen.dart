@@ -14,14 +14,12 @@ class OnboardingSlideModel {
   final String subtitle;
   final IconData heroIcon;
   final List<BadgeData> badges;
-  final List<String> tags;
 
   const OnboardingSlideModel({
     required this.title,
     required this.subtitle,
     required this.heroIcon,
     required this.badges,
-    required this.tags,
   });
 }
 
@@ -58,9 +56,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   final List<OnboardingSlideModel> _slides = [
     OnboardingSlideModel(
-      title: 'Transaksi PPOB Instan & Super Cepat',
+      title: 'Bayar kebutuhan sehari-hari',
       subtitle:
-          'Beli pulsa, paket data, token PLN, bayar PDAM, hingga BPJS dalam hitungan detik dengan harga agen termurah dan konfirmasi otomatis.',
+          'Beli pulsa, paket data, dan token listrik, serta bayar tagihan dari satu aplikasi.',
       heroIcon: Icons.flash_on_rounded,
       badges: [
         BadgeData(
@@ -71,7 +69,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         ),
         BadgeData(
           icon: Icons.bolt_rounded,
-          label: 'Token PLN 24/7',
+          label: 'Token PLN',
           iconColor: AppColors.warning,
           bgColor: AppColors.warningBg,
         ),
@@ -82,50 +80,48 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           bgColor: AppColors.successBg,
         ),
       ],
-      tags: ['⚡ Proses 3 Detik', '💰 Harga Grosir', '🔄 Realtime 24/7'],
     ),
     OnboardingSlideModel(
-      title: 'Dompet Digital Finansial Terpercaya',
+      title: 'Kelola saldo FillBill',
       subtitle:
-          'Kelola saldo akun dengan keamanan enkripsi tingkat perbankan, top up fleksibel via VA & QRIS, serta proteksi biometrik.',
+          'Cek saldo, isi dompet, dan gunakan PIN untuk mengonfirmasi pembayaran.',
       heroIcon: Icons.account_balance_wallet_rounded,
       badges: [
         BadgeData(
           icon: Icons.qr_code_scanner_rounded,
-          label: 'QRIS & VA Instan',
+          label: 'Isi Saldo',
           iconColor: AppColors.neoGreenDark,
           bgColor: AppColors.neoGreenSurface,
         ),
         BadgeData(
           icon: Icons.fingerprint_rounded,
-          label: 'Biometrik & PIN',
+          label: 'PIN Transaksi',
           iconColor: AppColors.accentEmerald,
           bgColor: AppColors.accentMint,
         ),
         BadgeData(
           icon: Icons.verified_user_rounded,
-          label: 'Enkripsi AES',
+          label: 'Saldo Dompet',
           iconColor: AppColors.info,
           bgColor: AppColors.infoBg,
         ),
       ],
-      tags: ['🔒 Enkripsi Hardware', '📱 Biometrik & PIN', '🛡️ Saldo Terjamin'],
     ),
     OnboardingSlideModel(
-      title: 'Harga Grosir & Riwayat Transparan',
+      title: 'Lihat riwayat transaksi',
       subtitle:
-          'Dapatkan harga agen langsung tanpa biaya tersembunyi, laporan mutasi saldo real-time, dan struk profesional siap cetak atau dibagikan.',
+          'Pantau status pesanan, lihat rincian transaksi, dan cek perubahan saldo.',
       heroIcon: Icons.price_check_rounded,
       badges: [
         BadgeData(
           icon: Icons.sell_rounded,
-          label: 'Margin Maksimal',
+          label: 'Rincian Harga',
           iconColor: AppColors.neoGreenDark,
           bgColor: AppColors.neoGreenSurface,
         ),
         BadgeData(
           icon: Icons.print_rounded,
-          label: 'Cetak Struk & PDF',
+          label: 'Status Pesanan',
           iconColor: AppColors.info,
           bgColor: AppColors.infoBg,
         ),
@@ -136,7 +132,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           bgColor: AppColors.successBg,
         ),
       ],
-      tags: ['🧾 Cetak Struk Bluetooth', '📊 Laporan Real-Time', '🏷️ 100% Transparan'],
     ),
   ];
 
@@ -152,13 +147,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
     try {
       final SecureStorageService storage = widget.storageService ?? ref.read(secureStorageProvider);
-      await storage.setOnboardingCompleted(true);
-    } catch (e) {
-      debugPrint('Onboarding persistence error: $e');
+      await storage.setOnboardingCompleted(true).timeout(
+        SecureStorageService.startupTimeout,
+      );
+    } catch (_) {
+      debugPrint('Onboarding completion could not be saved.');
     }
 
     if (!mounted) return;
-    context.go('/home');
+    context.go('/auth/phone');
   }
 
   void _onNextPressed() {
@@ -293,15 +290,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   color: AppColors.textSecondary,
                   height: 1.5,
                 ),
-              ),
-              const SizedBox(height: 20),
-
-              // Tag Chips Row
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.center,
-                children: slide.tags.map((tag) => _buildTagChip(tag)).toList(),
               ),
             ],
           ),
@@ -442,24 +430,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildTagChip(String tag) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceWhite,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.borderLight),
-      ),
-      child: Text(
-        tag,
-        style: AppTypography.bodySmall.copyWith(
-          color: AppColors.textSecondary,
-          fontWeight: FontWeight.w500,
-        ),
       ),
     );
   }

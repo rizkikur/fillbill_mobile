@@ -83,6 +83,22 @@ class DioClient {
     }
   }
 
+  Future<void> patch(String path, {required Map<String, dynamic> data}) async {
+    try {
+      await _dio.patch<Map<String, dynamic>>(path, data: data);
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
+  Future<void> delete(String path) async {
+    try {
+      await _dio.delete<dynamic>(path);
+    } on DioException catch (e) {
+      throw _handleError(e);
+    }
+  }
+
   AppException _handleError(DioException error) {
     if (error.response?.data is Map<String, dynamic>) {
       return AppException.fromResponse(

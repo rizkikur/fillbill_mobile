@@ -2,6 +2,13 @@
 
 **Status as of 2026-12-01: not ready for public production release.** Local development and internal QA can continue against Laravel. This page tracks confirmed blockers separately from work that requires the production endpoint, deployment, or a physical Android device.
 
+## Latest local verification (2026-12-01)
+
+- Laravel: `vendor/bin/phpunit --fail-on-risky` passed **425 tests and 5,123 assertions** using PHPUnit's in-memory SQLite configuration.
+- Flutter/Dart static analysis: **0 errors, 0 warnings, 357 info-level lint findings**. The Flutter CLI command remained blocked by the active Antigravity Flutter process; the Dart SDK analyzer completed directly.
+- Flutter widget/unit test suite: pending. Re-run after Antigravity finishes to avoid competing for the Flutter SDK lock or testing while V2 files are changing.
+- Physical Android device verification: deferred until a USB device is available.
+
 ## Current release gates
 
 | Gate | Status | Evidence / next action |

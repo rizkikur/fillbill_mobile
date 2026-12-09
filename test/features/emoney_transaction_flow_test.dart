@@ -1,6 +1,10 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:fillbill_mobile/core/config/app_config.dart';
+import 'package:fillbill_mobile/core/network/dio_client.dart';
+import 'package:fillbill_mobile/core/security/secure_storage_service.dart';
+import 'package:fillbill_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:fillbill_mobile/features/products/data/product_remote_data_source.dart';
 import 'package:fillbill_mobile/features/products/data/product_repository.dart';
 import 'package:fillbill_mobile/features/products/domain/product_entity.dart';
@@ -9,6 +13,7 @@ import 'package:fillbill_mobile/features/products/presentation/product_notifier.
 import 'package:fillbill_mobile/features/transactions/presentation/receipt_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -70,6 +75,315 @@ Map<String, dynamic> _inquiry(String number) => {
 };
 
 void main() {
+  testWidgets('E-Wallet favorites load the next page only near the end', (
+    tester,
+  ) async {
+    AppConfig.initialize(
+      AppConfig(
+        environment: AppEnvironment.dev,
+        apiBaseUrl: 'https://fillbill.test/api/v1',
+        enableLogging: false,
+      ),
+    );
+    final storage = _FavoriteTestStorage();
+    final client = DioClient(storageService: storage);
+    final firstPage = Completer<void>();
+    final requestedPages = <int>[];
+
+    client.rawDio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) async {
+          if (request.path == '/auth/me') {
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                statusCode: 200,
+                data: {
+                  'success': true,
+                  'data': {'id': 42},
+                },
+              ),
+            );
+            return;
+          }
+          expect(request.path, '/favorites');
+          expect(request.queryParameters['service'], 'emoney');
+          expect(request.queryParameters['per_page'], 20);
+          final page = request.queryParameters['page'] as int;
+          requestedPages.add(page);
+          if (page == 1) await firstPage.future;
+          handler.resolve(
+            Response(
+              requestOptions: request,
+              statusCode: 200,
+              data: {
+                'success': true,
+                'meta': {'total': 21, 'last_page': 2},
+                'data': [
+                  for (
+                    var item = page == 1 ? 1 : 21;
+                    item <= (page == 1 ? 20 : 21);
+                    item++
+                  )
+                    <String, dynamic>{
+                      'id': item,
+                      'service': 'emoney',
+                      'provider_code': 'dana',
+                      'label': 'Tujuan $item',
+                      'customer_number':
+                          '081900000${item.toString().padLeft(2, '0')}',
+                    },
+                ],
+              },
+            ),
+          );
+        },
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          dioClientProvider.overrideWithValue(client),
+          secureStorageProvider.overrideWithValue(storage),
+          productRepositoryProvider.overrideWithValue(_Catalog()),
+        ],
+        child: const MaterialApp(home: EmoneyTransactionScreen()),
+      ),
+    );
+    await _pumpUntil(tester, () => requestedPages.isNotEmpty);
+    expect(requestedPages, [1]);
+    expect(find.bySemanticsLabel('Memuat daftar favorit'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+
+    firstPage.complete();
+    await _pumpUntil(tester, () => find.text('Tujuan 1').evaluate().isNotEmpty);
+    expect(find.text('Tujuan 1'), findsOneWidget);
+    expect(requestedPages, [1]);
+
+    final verticalList = find.byWidgetPredicate(
+      (widget) =>
+          widget is Scrollable && widget.axisDirection == AxisDirection.down,
+    );
+    final secondPageFavorite = find.text('Tujuan 21');
+    await tester.scrollUntilVisible(
+      secondPageFavorite,
+      300,
+      scrollable: verticalList,
+    );
+    await tester.pumpAndSettle();
+    expect(requestedPages, [1, 2]);
+    await tester.tap(secondPageFavorite);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller?.text,
+      '08190000021',
+    );
+  });
+
+  testWidgets('E-Wallet phone form remains usable above the keyboard', (
+    tester,
+  ) async {
+    AppConfig.initialize(AppConfig.dev());
+    FlutterSecureStorage.setMockInitialValues({});
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [productRepositoryProvider.overrideWithValue(_Catalog())],
+        child: const MaterialApp(home: EmoneyTransactionScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'E-Wallet'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('emoney_wallet_dana')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '081900000001');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 360);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final next = find.widgetWithText(ElevatedButton, 'Lanjutkan');
+    await tester.ensureVisible(next);
+    await tester.pumpAndSettle();
+    expect(next.hitTestable(), findsOneWidget);
+  });
+
+  testWidgets(
+    'live favorites load, add, edit, delete, and fill the destination',
+    (tester) async {
+      AppConfig.initialize(
+        AppConfig(
+          environment: AppEnvironment.dev,
+          apiBaseUrl: 'https://fillbill.test/api/v1',
+          enableLogging: false,
+        ),
+      );
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final client = DioClient(storageService: _FavoriteTestStorage());
+      final rows = <Map<String, dynamic>>[
+        {
+          'id': 2,
+          'provider_code': 'ovo',
+          'customer_number': '081900000002',
+          'label': 'Favorit pertama',
+        },
+        {
+          'id': 1,
+          'provider_code': 'dana',
+          'customer_number': '081900000001',
+          'label': 'Favorit kedua',
+        },
+      ];
+      final mutations = <String>[];
+      client.rawDio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            Object? response;
+            var statusCode = 200;
+            if (request.path == '/auth/me') {
+              response = {
+                'success': true,
+                'data': {'id': 42},
+              };
+            } else {
+              expect(
+                request.headers['Authorization'],
+                'Bearer favorites-test-session',
+              );
+              if (request.method == 'GET') {
+                expect(request.path, '/favorites');
+                expect(request.queryParameters['service'], 'emoney');
+                final page = request.queryParameters['page'] as int;
+                response = {
+                  'success': true,
+                  'data': [rows[page - 1]],
+                  'meta': {'last_page': rows.length},
+                };
+              } else {
+                mutations.add('${request.method} ${request.path}');
+                if (request.method == 'DELETE') {
+                  rows.removeAt(0);
+                  statusCode = 204;
+                } else {
+                  final data = request.data as Map<String, dynamic>;
+                  expect(data['service'], 'emoney');
+                  expect(data['provider_code'], 'dana');
+                  expect(data['customer_number'], '081900000003');
+                  final row = {'id': 3, ...data};
+                  if (request.method == 'POST') {
+                    rows.insert(0, row);
+                    statusCode = 201;
+                  } else {
+                    rows[0] = row;
+                  }
+                  response = {'success': true, 'data': row};
+                }
+              }
+            }
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                data: response,
+                statusCode: statusCode,
+              ),
+            );
+          },
+        ),
+      );
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => const EmoneyTransactionScreen(),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            dioClientProvider.overrideWithValue(client),
+            secureStorageProvider.overrideWithValue(_FavoriteTestStorage()),
+            productRepositoryProvider.overrideWithValue(_Catalog()),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await _pumpUntil(
+        tester,
+        () => find.text('Favorit kedua').evaluate().isNotEmpty,
+      );
+
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Atur'));
+      await tap(find.text('Tambah Favorit'));
+      await tap(find.byType(DropdownButtonFormField<String>));
+      await tap(find.text('DANA').last);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Nomor tujuan'),
+        '0819 0000-0003',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Nama favorit (opsional)'),
+        'Tujuan baru',
+      );
+      await tap(find.text('Simpan'));
+      await _pumpUntil(
+        tester,
+        () => find.text('Tujuan baru').evaluate().isNotEmpty,
+      );
+      expect(find.text('Tujuan baru'), findsOneWidget);
+
+      await tap(find.byTooltip('Ubah favorit').first);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Nama favorit (opsional)'),
+        'Tujuan diubah',
+      );
+      await tap(find.text('Simpan'));
+      await _pumpUntil(
+        tester,
+        () => find.text('Tujuan diubah').evaluate().isNotEmpty,
+      );
+      expect(find.text('Tujuan diubah'), findsOneWidget);
+
+      await tap(find.byTooltip('Hapus favorit').first);
+      await tap(find.text('Hapus'));
+      await _pumpUntil(
+        tester,
+        () =>
+            mutations.length == 3 &&
+            find.text('Favorit kedua').evaluate().isNotEmpty,
+      );
+      expect(find.text('Tujuan diubah'), findsNothing);
+      expect(mutations, [
+        'POST /favorites',
+        'PATCH /favorites/3',
+        'DELETE /favorites/3',
+      ]);
+
+      await tap(find.text('Selesai'));
+      await tap(find.text('Favorit kedua'));
+      expect(find.text('Pilih Nomor Akun'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        '081900000001',
+      );
+    },
+  );
+
   testWidgets(
     'live DANA uses catalog bounds, current inquiry, and exact checkout payload',
     (tester) async {
@@ -166,4 +480,17 @@ void main() {
       expect(payment?.amount, 2345600);
     },
   );
+}
+
+Future<void> _pumpUntil(WidgetTester tester, bool Function() ready) async {
+  for (var attempt = 0; attempt < 20 && !ready(); attempt++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  expect(ready(), isTrue);
+  await tester.pumpAndSettle();
+}
+
+class _FavoriteTestStorage extends SecureStorageService {
+  @override
+  Future<String?> getAuthToken() async => 'favorites-test-session';
 }

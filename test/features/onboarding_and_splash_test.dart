@@ -9,12 +9,16 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:fillbill_mobile/core/config/app_config.dart';
 import 'package:fillbill_mobile/core/config/brand_config.dart';
 import 'package:fillbill_mobile/core/constants/storage_keys.dart';
+import 'package:fillbill_mobile/core/errors/app_exception.dart';
 import 'package:fillbill_mobile/core/security/secure_storage_service.dart';
-import 'package:fillbill_mobile/core/widgets/brand_logo_widget.dart';
 import 'package:fillbill_mobile/app/router.dart';
 
 // Features
+import 'package:fillbill_mobile/features/auth/data/auth_repository.dart';
+import 'package:fillbill_mobile/features/auth/domain/user_entity.dart';
 import 'package:fillbill_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:fillbill_mobile/features/auth/presentation/otp_screen.dart';
+import 'package:fillbill_mobile/features/auth/presentation/phone_input_screen.dart';
 import 'package:fillbill_mobile/features/splash/presentation/splash_screen.dart';
 import 'package:fillbill_mobile/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:fillbill_mobile/features/wallet/presentation/topup_screen.dart';
@@ -93,6 +97,42 @@ class FakeFlutterSecureStorage extends Fake implements FlutterSecureStorage {
 // HELPER BUILDERS FOR WIDGET AND ROUTER TESTING
 // ============================================================================
 
+class _SavedSessionRepository implements AuthRepository {
+  int checks = 0;
+
+  @override
+  Future<UserEntity?> checkSavedSession() async {
+    checks++;
+    return const UserEntity(
+      id: 1,
+      name: 'Pengguna uji',
+      phone: '+6281400000004',
+      role: 'user',
+      tier: 'end_user',
+      isVerified: true,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _RejectedOtpRepository implements AuthRepository {
+  @override
+  Future<UserEntity?> checkSavedSession() async => null;
+
+  @override
+  Future<void> requestOtp({required String phone, required String purpose}) async {}
+
+  @override
+  Future<UserEntity> loginOtp({required String phone, required String code}) async {
+    throw const AppException(message: 'Kode verifikasi tidak valid.');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 Widget createTestApp({
   required Widget child,
   List<Override> overrides = const [],
@@ -140,6 +180,14 @@ GoRouter createTestRouter({
         },
       ),
       GoRoute(
+        path: '/auth/phone',
+        builder: (context, state) => const PhoneInputScreen(),
+      ),
+      GoRoute(
+        path: '/auth/otp',
+        builder: (context, state) => const OtpScreen(),
+      ),
+      GoRoute(
         path: '/topup',
         builder: (context, state) {
           onRouteReached?.call('/topup');
@@ -153,10 +201,13 @@ GoRouter createTestRouter({
 Widget createRouterTestApp({
   required GoRouter router,
   required FakeFlutterSecureStorage fakeStorage,
+  AuthRepository? authRepository,
 }) {
   return ProviderScope(
     overrides: [
       secureStorageProvider.overrideWithValue(SecureStorageService(fakeStorage)),
+      if (authRepository != null)
+        authRepositoryProvider.overrideWithValue(authRepository),
     ],
     child: MaterialApp.router(
       routerConfig: router,
@@ -173,6 +224,30 @@ void main() {
     TestWidgetsFlutterBinding.ensureInitialized();
     GoogleFonts.config.allowRuntimeFetching = false;
     AppConfig.initialize(AppConfig.dev());
+  });
+
+  testWidgets('rejected OTP keeps the user on the same verification screen', (tester) async {
+    final storage = FakeFlutterSecureStorage();
+    final router = createTestRouter(initialLocation: '/auth/phone', fakeStorage: storage);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      createRouterTestApp(router: router, fakeStorage: storage, authRepository: _RejectedOtpRepository()),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '81400000004');
+    final continueButton = find.widgetWithText(ElevatedButton, 'Lanjut');
+    await tester.ensureVisible(continueButton);
+    await tester.tap(continueButton);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(OtpScreen), findsOneWidget);
+    final container = ProviderScope.containerOf(tester.element(find.byType(OtpScreen)));
+    await container.read(authNotifierProvider.notifier).verifyOtp('111111');
+    await tester.pump(const Duration(seconds: 2));
+
+    expect(find.text('Kode verifikasi tidak valid.'), findsOneWidget);
+    expect(find.byType(OtpScreen, skipOffstage: false), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   group('Milestone 2: Splash Screen Widget & Flow Tests', () {
@@ -197,15 +272,17 @@ void main() {
       );
 
       // Verify immediate appearance of core elements
-      expect(find.byType(BrandLogoWidget), findsOneWidget);
+      final mark = tester.widget<Image>(find.byKey(const Key('splash_brand_mark')));
+      expect((mark.image as AssetImage).assetName, BrandConfig.logoOnDarkAsset);
       expect(find.text(BrandConfig.appName), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text(BrandConfig.appTagline), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
       expect(find.byKey(const Key('splash_logo_scale')), findsOneWidget);
       expect(find.byKey(const Key('splash_logo_fade')), findsOneWidget);
 
       // Progress animation frames smoothly
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.byType(BrandLogoWidget), findsOneWidget);
+      expect(find.byKey(const Key('splash_brand_mark')), findsOneWidget);
 
       // Advance through delay timer
       await tester.pump(const Duration(milliseconds: 1600));
@@ -239,14 +316,14 @@ void main() {
 
       // Confirms navigation to Onboarding
       expect(find.byType(OnboardingScreen), findsOneWidget);
-      expect(find.text('Transaksi PPOB Instan & Super Cepat'), findsOneWidget);
+      expect(find.text('Bayar kebutuhan sehari-hari'), findsOneWidget);
       expect(find.byType(SplashScreen), findsNothing);
     });
 
     // ------------------------------------------------------------------------
-    // TEST CASE 3: Splash Routes to /home for Returning Users
+    // TEST CASE 3: Splash Routes to sign-in for Returning Users without a session
     // ------------------------------------------------------------------------
-    testWidgets('3. Splash Screen routes to /home when isOnboardingCompleted() == true',
+    testWidgets('3. Splash Screen routes to sign-in after onboarding when no session is saved',
         (WidgetTester tester) async {
       // Pre-seed storage with completed onboarding
       await fakeStorage.write(key: StorageKeys.onboardingCompleted, value: 'true');
@@ -270,10 +347,30 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1600));
       await tester.pumpAndSettle();
 
-      // Confirms bypass of onboarding and arrival at /home
-      expect(find.byKey(const Key('home_screen_mock')), findsOneWidget);
-      expect(find.text('Home Screen Destination'), findsOneWidget);
+      // Confirms bypass of onboarding and arrival at sign-in
+      expect(find.byType(PhoneInputScreen), findsOneWidget);
+      expect(find.text('Pilih Cepat Akun Dev (Production Flow):'), findsNothing);
+      expect(find.textContaining('PIN demo'), findsNothing);
       expect(find.byType(OnboardingScreen), findsNothing);
+    });
+
+    testWidgets('splash checks a saved session once before opening Home', (
+      tester,
+    ) async {
+      await fakeStorage.write(key: StorageKeys.onboardingCompleted, value: 'true');
+      final repo = _SavedSessionRepository();
+      final router = createTestRouter(initialLocation: '/splash', fakeStorage: fakeStorage);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        createRouterTestApp(router: router, fakeStorage: fakeStorage, authRepository: repo),
+      );
+
+      await tester.pump(const Duration(milliseconds: 1600));
+      await tester.pumpAndSettle();
+
+      expect(repo.checks, 1);
+      expect(find.byKey(const Key('home_screen_mock')), findsOneWidget);
+      expect(find.byType(PhoneInputScreen), findsNothing);
     });
   });
 
@@ -299,9 +396,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // Slide 0: Fast PPOB & Bills
-      expect(find.text('Transaksi PPOB Instan & Super Cepat'), findsOneWidget);
+      expect(find.text('Bayar kebutuhan sehari-hari'), findsOneWidget);
       expect(find.text('Pulsa & Data'), findsOneWidget);
-      expect(find.text('Token PLN 24/7'), findsOneWidget);
+      expect(find.text('Token PLN'), findsOneWidget);
       expect(find.text('PDAM & BPJS'), findsOneWidget);
       expect(find.byKey(const Key('onboarding_skip_button')), findsOneWidget);
       expect(find.byKey(const Key('onboarding_next_button')), findsOneWidget);
@@ -311,19 +408,19 @@ void main() {
       await tester.pumpAndSettle();
 
       // Slide 1: Digital Wallet
-      expect(find.text('Dompet Digital Finansial Terpercaya'), findsOneWidget);
-      expect(find.text('QRIS & VA Instan'), findsOneWidget);
-      expect(find.text('Biometrik & PIN'), findsOneWidget);
-      expect(find.text('Enkripsi AES'), findsOneWidget);
+      expect(find.text('Kelola saldo FillBill'), findsOneWidget);
+      expect(find.text('Isi Saldo'), findsOneWidget);
+      expect(find.text('PIN Transaksi'), findsOneWidget);
+      expect(find.text('Saldo Dompet'), findsOneWidget);
 
       // Advance to Slide 2 via swipe
       await tester.drag(find.byType(PageView), const Offset(-450, 0));
       await tester.pumpAndSettle();
 
       // Slide 2: Transparent Pricing & Receipts
-      expect(find.text('Harga Grosir & Riwayat Transparan'), findsOneWidget);
-      expect(find.text('Margin Maksimal'), findsOneWidget);
-      expect(find.text('Cetak Struk & PDF'), findsOneWidget);
+      expect(find.text('Lihat riwayat transaksi'), findsOneWidget);
+      expect(find.text('Rincian Harga'), findsOneWidget);
+      expect(find.text('Status Pesanan'), findsOneWidget);
       expect(find.text('Mutasi Rinci'), findsOneWidget);
       expect(find.byKey(const Key('onboarding_finish_button')), findsOneWidget);
     });
@@ -343,18 +440,18 @@ void main() {
       await tester.pumpAndSettle();
 
       // Start on Slide 0
-      expect(find.text('Transaksi PPOB Instan & Super Cepat'), findsOneWidget);
+      expect(find.text('Bayar kebutuhan sehari-hari'), findsOneWidget);
       expect(find.text('Lanjut'), findsOneWidget);
 
       // Tap Next -> Advances to Slide 1
       await tester.tap(find.byKey(const Key('onboarding_next_button')));
       await tester.pumpAndSettle();
-      expect(find.text('Dompet Digital Finansial Terpercaya'), findsOneWidget);
+      expect(find.text('Kelola saldo FillBill'), findsOneWidget);
 
       // Tap Next -> Advances to Slide 2
       await tester.tap(find.byKey(const Key('onboarding_next_button')));
       await tester.pumpAndSettle();
-      expect(find.text('Harga Grosir & Riwayat Transparan'), findsOneWidget);
+      expect(find.text('Lihat riwayat transaksi'), findsOneWidget);
 
       // Dynamic action button transforms to "Mulai Sekarang"
       expect(find.byKey(const Key('onboarding_finish_button')), findsOneWidget);
@@ -362,9 +459,9 @@ void main() {
     });
 
     // ------------------------------------------------------------------------
-    // TEST CASE 6: Skip Action Persists Completion and Navigates to /home
+    // TEST CASE 6: Skip Action Persists Completion and Navigates to sign-in
     // ------------------------------------------------------------------------
-    testWidgets('6. Tapping "Lewati" (Skip) writes onboardingCompleted = true and navigates to /home',
+    testWidgets('6. Tapping "Lewati" (Skip) writes onboardingCompleted = true and navigates to sign-in',
         (WidgetTester tester) async {
       final testRouter = createTestRouter(
         initialLocation: '/onboarding',
@@ -390,14 +487,14 @@ void main() {
       expect(await fakeStorage.read(key: StorageKeys.onboardingCompleted), equals('true'));
 
       // Destination reached
-      expect(find.byKey(const Key('home_screen_mock')), findsOneWidget);
+      expect(find.byType(PhoneInputScreen), findsOneWidget);
       expect(find.byType(OnboardingScreen), findsNothing);
     });
 
     // ------------------------------------------------------------------------
-    // TEST CASE 7: Finish Action on Last Slide Persists and Navigates to /home
+    // TEST CASE 7: Finish Action on Last Slide Persists and Navigates to sign-in
     // ------------------------------------------------------------------------
-    testWidgets('7. Tapping "Mulai Sekarang" on last slide writes onboardingCompleted = true and navigates to /home',
+    testWidgets('7. Tapping "Mulai Sekarang" on last slide writes onboardingCompleted = true and navigates to sign-in',
         (WidgetTester tester) async {
       final testRouter = createTestRouter(
         initialLocation: '/onboarding',
@@ -428,7 +525,7 @@ void main() {
       expect(await fakeStorage.read(key: StorageKeys.onboardingCompleted), equals('true'));
 
       // Destination reached
-      expect(find.byKey(const Key('home_screen_mock')), findsOneWidget);
+      expect(find.byType(PhoneInputScreen), findsOneWidget);
       expect(find.byType(OnboardingScreen), findsNothing);
     });
 
@@ -461,7 +558,7 @@ void main() {
       // User skips onboarding
       await tester.tap(find.byKey(const Key('onboarding_skip_button')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('home_screen_mock')), findsOneWidget);
+      expect(find.byType(PhoneInputScreen), findsOneWidget);
 
       // Assert persisted state
       final storageService = SecureStorageService(sharedStorage);
@@ -480,11 +577,11 @@ void main() {
         ),
       );
 
-      // Splash delays and moves DIRECTLY to /home, completely bypassing onboarding
+      // Splash delays and moves directly to sign-in, completely bypassing onboarding
       await tester.pump(const Duration(milliseconds: 1600));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('home_screen_mock')), findsOneWidget);
+      expect(find.byType(PhoneInputScreen), findsOneWidget);
       expect(find.byType(OnboardingScreen), findsNothing);
     });
   });

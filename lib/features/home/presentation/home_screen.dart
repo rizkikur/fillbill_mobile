@@ -13,24 +13,11 @@ import '../../transactions/presentation/pending_payment_banner.dart';
 import '../../wallet/presentation/widgets/pending_topup_banner.dart';
 import '../../wallet/data/mock_wallet_store.dart';
 
-class HomeScreen extends ConsumerStatefulWidget {
+class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
   @override
-  ConsumerState<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends ConsumerState<HomeScreen> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(homeNotifierProvider.notifier).fetchDashboard();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authNotifierProvider);
     final homeState = ref.watch(homeNotifierProvider);
     final userName = authState.user?.name.isNotEmpty == true
@@ -320,7 +307,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         'color': Colors.orange
       },
       {
-        'name': 'E-Money',
+        'name': 'E-Wallet',
         'code': 'emoney',
         'icon': Icons.account_balance_wallet,
         'color': Colors.teal

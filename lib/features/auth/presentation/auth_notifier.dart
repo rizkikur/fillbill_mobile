@@ -90,9 +90,10 @@ final authNotifierProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref
 class AuthNotifier extends StateNotifier<AuthState> {
   final AuthRepository _repo;
   Timer? _countdownTimer;
+  late final Future<void> initialSessionCheck;
 
   AuthNotifier(this._repo) : super(const AuthState()) {
-    checkSession();
+    initialSessionCheck = checkSession();
   }
 
   Future<void> checkSession() async {
@@ -173,7 +174,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   /// Verifikasi OTP WhatsApp
   Future<void> verifyOtp(String code) async {
-    final phone = state.phone!;
+    final phone = state.phone;
+    if (phone == null || state.status != AuthStatus.otpSent) return;
     state = state.copyWith(status: AuthStatus.loading, errorMessage: null);
 
     try {
@@ -239,6 +241,33 @@ class AuthNotifier extends StateNotifier<AuthState> {
     );
   }
 
+  Future<void> resendOtp() async {
+    final phone = state.phone;
+    if (phone == null ||
+        state.status != AuthStatus.otpSent ||
+        state.otpCountdown > 0) {
+      return;
+    }
+
+    state = state.copyWith(status: AuthStatus.loading, errorMessage: null);
+    String? errorMessage;
+    try {
+      await _repo.requestOtp(phone: phone, purpose: state.purpose);
+      if (mounted) _startCountdown();
+    } on AppException catch (error) {
+      errorMessage = error.message;
+    } catch (_) {
+      errorMessage = 'Gagal mengirim ulang kode. Silakan coba lagi.';
+    }
+
+    if (mounted) {
+      state = state.copyWith(
+        status: AuthStatus.otpSent,
+        errorMessage: errorMessage,
+      );
+    }
+  }
+
   void handleUnauthorized() {
     state = const AuthState(status: AuthStatus.unauthenticated);
   }
@@ -249,9 +278,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (state.otpCountdown <= 1) {
         timer.cancel();
-        state = state.copyWith(otpCountdown: 0);
+        state = state.copyWith(otpCountdown: 0, errorMessage: state.errorMessage);
       } else {
-        state = state.copyWith(otpCountdown: state.otpCountdown - 1);
+        state = state.copyWith(
+          otpCountdown: state.otpCountdown - 1,
+          errorMessage: state.errorMessage,
+        );
       }
     });
   }

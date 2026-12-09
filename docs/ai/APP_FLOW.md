@@ -6,14 +6,19 @@ This document describes the current Flutter routes and the live API flow. API pa
 
 `lib/main.dart` selects the development configuration only in Debug. Profile/Release uses the production configuration, which now requires an explicitly configured HTTPS API URL. `lib/main_dev.dart` always selects the development configuration. Mock mode is available only in Debug. When disabled, requests use the configured Laravel API; live errors do not fall back to fixtures.
 
-The router starts at `/splash`, checks the saved session, and sends authenticated users to `/home` or unauthenticated users to `/auth/phone`. Main tabs are `/home`, `/transactions`, `/wallet`, and `/profile`. PPOB routes are `/transaction/prepaid`, `/transaction/pln`, `/transaction/bill`, `/transaction/emoney`, and `/transaction/game`.
+The router starts at `/splash`. New installs see `/onboarding`, then `/auth/phone`. For returning users, the splash waits for the saved session check and opens `/home` for a valid session or `/auth/phone` otherwise. Main tabs are `/home`, `/transactions`, `/wallet`, and `/profile`. PPOB routes are `/transaction/prepaid`, `/transaction/pln`, `/transaction/bill`, `/transaction/emoney`, and `/transaction/game`.
+
+Startup keeps the configured mode if the demo preference cannot be restored. If the onboarding flag cannot be read within two seconds, the splash screen opens sign-in. Failed token reads leave the session unauthenticated.
 
 ## Authentication
 
 ```mermaid
 flowchart TD
     Start([Open app]) --> Splash[/splash]
-    Splash --> Session{Valid saved session?}
+    Splash --> Onboard{Onboarding complete?}
+    Onboard -- No --> Welcome[/onboarding]
+    Welcome --> Phone
+    Onboard -- Yes --> Session{Valid saved session?}
     Session -- Yes --> Home[/home]
     Session -- No --> Phone[/auth/phone]
     Phone --> Choice{Sign in or register?}
@@ -31,7 +36,7 @@ flowchart TD
     Setup --> Home
 ```
 
-OTP codes are generated and verified by Laravel. The fixed `123456` code exists only in local mock mode; it is not a production OTP.
+Live OTPs are generated and verified by Laravel. Flutter mockup and the local Development sandbox use dedicated OTP fixtures. QA Routing generates a code through Laravel's configured OTP driver.
 
 ## PPOB inquiry and purchase
 

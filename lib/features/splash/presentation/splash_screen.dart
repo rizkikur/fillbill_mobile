@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,7 +8,6 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/config/brand_config.dart';
 import '../../../core/security/secure_storage_service.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/widgets/brand_logo_widget.dart';
 import '../../auth/presentation/auth_notifier.dart';
 
 /// Splash Screen dengan tampilan branding polished, animasi transisi logo halus,
@@ -15,10 +15,7 @@ import '../../auth/presentation/auth_notifier.dart';
 class SplashScreen extends ConsumerStatefulWidget {
   final SecureStorageService? storageService;
 
-  const SplashScreen({
-    super.key,
-    this.storageService,
-  });
+  const SplashScreen({super.key, this.storageService});
 
   @override
   ConsumerState<SplashScreen> createState() => _SplashScreenState();
@@ -41,17 +38,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     );
 
     _scaleAnimation = Tween<double>(begin: 0.8, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: Curves.easeOutBack,
-      ),
+      CurvedAnimation(parent: _animationController, curve: Curves.easeOutBack),
     );
 
     _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: Curves.easeIn,
-      ),
+      CurvedAnimation(parent: _animationController, curve: Curves.easeIn),
     );
 
     _animationController.forward();
@@ -64,9 +55,25 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   Future<void> _dispatchRoute() async {
     final stopwatch = Stopwatch()..start();
 
-    // Baca status onboarding dari SecureStorageService (mendukung injeksi untuk pengujian)
-    final SecureStorageService storage = widget.storageService ?? ref.read(secureStorageProvider);
-    final isOnboardingCompleted = await storage.isOnboardingCompleted();
+    final SecureStorageService storage =
+        widget.storageService ?? ref.read(secureStorageProvider);
+    String nextRoute = '/auth/phone';
+    try {
+      final isOnboardingCompleted = await storage
+          .isOnboardingCompleted()
+          .timeout(SecureStorageService.startupTimeout);
+      if (!isOnboardingCompleted) {
+        nextRoute = '/onboarding';
+      } else if (mounted) {
+        await ref.read(authNotifierProvider.notifier).initialSessionCheck;
+        if (!mounted) return;
+        if (ref.read(authNotifierProvider).status == AuthStatus.authenticated) {
+          nextRoute = '/home';
+        }
+      }
+    } catch (_) {
+      debugPrint('Startup could not read onboarding status.');
+    }
 
     // Pastikan splash tampil minimal 1.5 detik untuk estetika brand
     final elapsedMs = stopwatch.elapsedMilliseconds;
@@ -77,15 +84,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     // Pastikan widget masih mounted sebelum navigasi via context
     if (!mounted) return;
 
-    // Evaluasi keputusan rute:
-    // Pengguna baru -> Onboarding
-    // Pengguna yang sudah menyelesaikan onboarding -> Langsung ke layar utama (/home)
     try {
-      if (!isOnboardingCompleted) {
-        context.go('/onboarding');
-      } else {
-        context.go('/home');
-      }
+      context.go(nextRoute);
     } catch (e) {
       debugPrint('Splash navigation: $e');
     }
@@ -99,118 +99,92 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
-    // Mencegah pop / back navigation selama splash aktif
+    final brandFont = GoogleFonts.getFont(BrandConfig.fontFamily);
     return PopScope(
       canPop: false,
-      child: Scaffold(
-        backgroundColor: BrandConfig.primaryColor,
-        body: Stack(
-          children: [
-            // 1. Background Gradient Brand
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      BrandConfig.primaryColor,
-                      BrandConfig.primaryDark,
-                    ],
-                  ),
-                ),
-              ),
-            ),
-
-            // 2. Ambient Radial Glow (Neo-Green & Accent Blend)
-            Positioned.fill(
-              child: Center(
-                child: Container(
-                  width: 320,
-                  height: 320,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        AppColors.neoGreenGlow.withValues(alpha: 0.18),
-                        BrandConfig.accentColor.withValues(alpha: 0.08),
-                        Colors.transparent,
-                      ],
-                      stops: const [0.0, 0.5, 1.0],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-
-            // 3. Animated Brand Logo Center
-            Center(
-              child: ScaleTransition(
-                key: const Key('splash_logo_scale'),
-                scale: _scaleAnimation,
-                child: FadeTransition(
-                  key: const Key('splash_logo_fade'),
-                  opacity: _fadeAnimation,
-                  child: const BrandLogoWidget(
-                    size: 88,
-                    showText: true,
-                    textColor: AppColors.textWhite,
-                  ),
-                ),
-              ),
-            ),
-
-            // 4. Footer Branding & Loading Indicator
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 28.0),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Loading indicator dengan aksen Neo-Green
-                      const SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            AppColors.neoGreen,
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          backgroundColor: BrandConfig.primaryColor,
+          body: SafeArea(
+            minimum: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final logoSize = (constraints.maxHeight * 0.36)
+                    .clamp(72.0, 224.0)
+                    .toDouble();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: Center(
+                        child: ScaleTransition(
+                          key: const Key('splash_logo_scale'),
+                          scale: _scaleAnimation,
+                          child: FadeTransition(
+                            key: const Key('splash_logo_fade'),
+                            opacity: _fadeAnimation,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Image.asset(
+                                    BrandConfig.logoOnDarkAsset,
+                                    key: const Key('splash_brand_mark'),
+                                    width: logoSize,
+                                    height: logoSize,
+                                    excludeFromSemantics: true,
+                                  ),
+                                  Text(
+                                    BrandConfig.appName,
+                                    style: brandFont.copyWith(
+                                      color: AppColors.textWhite,
+                                      fontSize: 30,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    BrandConfig.appTagline,
+                                    style: brandFont.copyWith(
+                                      color: BrandConfig.accentMint,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 20),
-                      // Versi aplikasi
-                      Text(
-                        '${BrandConfig.appName} Mobile • v1.0.0',
-                        style: GoogleFonts.getFont(
-                          BrandConfig.fontFamily,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textWhite.withValues(alpha: 0.6),
-                          letterSpacing: 0.3,
+                    ),
+                    Center(
+                      child: SizedBox(
+                        width: 128,
+                        child: LinearProgressIndicator(
+                          minHeight: 6,
+                          borderRadius: BorderRadius.circular(6),
+                          backgroundColor: Colors.white24,
+                          color: BrandConfig.accentColor,
+                          semanticsLabel: 'Memuat FillBill',
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      // Tagline keamanan & identitas
-                      Text(
-                        BrandConfig.appTagline,
-                        style: GoogleFonts.getFont(
-                          BrandConfig.fontFamily,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w400,
-                          color: AppColors.textWhite.withValues(alpha: 0.4),
-                        ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Versi 1.0.0',
+                      textAlign: TextAlign.center,
+                      style: brandFont.copyWith(
+                        color: BrandConfig.accentMint,
+                        fontSize: 12,
                       ),
-                    ],
-                  ),
-                ),
-              ),
+                    ),
+                  ],
+                );
+              },
             ),
-          ],
+          ),
         ),
       ),
     );

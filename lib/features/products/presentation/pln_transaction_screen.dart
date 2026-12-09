@@ -11,6 +11,8 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/custom_button.dart';
 import '../../../core/widgets/custom_text_field.dart';
 import '../../../core/widgets/dashed_divider.dart';
+import '../../promos/domain/promo_entity.dart';
+import '../../promos/presentation/widgets/promo_checkout_section.dart';
 import '../../transactions/domain/transaction_entity.dart';
 import '../../transactions/presentation/pin_dialog.dart';
 import '../../transactions/presentation/receipt_screen.dart';
@@ -79,11 +81,12 @@ class _PlnTransactionScreenState extends ConsumerState<PlnTransactionScreen> {
   bool _isInquiring = false;
 
   // State Inquiry Token (Prabayar)
-  String? _tokenInquiryError;
+  bool _tokenConfirmationOpen = false;
 
   // State Inquiry Tagihan (Pascabayar)
   Map<String, dynamic>? _postpaidInquiryResult;
   String? _postpaidInquiryError;
+  PromoValidationResult? _appliedPostpaidPromo;
 
   /// Validasi nomor meter/ID Pelanggan: harus angka dan panjang 11 - 12 digit
   bool get _isMeterValid {
@@ -131,9 +134,9 @@ class _PlnTransactionScreenState extends ConsumerState<PlnTransactionScreen> {
     _inquiryRevision++;
     _isInquiring = false;
     _selectedToken = null;
-    _tokenInquiryError = null;
     _postpaidInquiryResult = null;
     _postpaidInquiryError = null;
+    _appliedPostpaidPromo = null;
   }
 
   bool _isCurrentInquiry(int revision, String meterNo, String type) =>
@@ -185,371 +188,452 @@ class _PlnTransactionScreenState extends ConsumerState<PlnTransactionScreen> {
     super.dispose();
   }
 
-  /// Alur Prabayar:
-  /// 1. Nomor meter lolos validasi (11-12 digit angka) -> Produk baru muncul.
-  /// 2. User klik nominal token -> Langsung inquiry ke BE.
-  /// 3. Respon inquiry & info akun ditampilkan di POPUP (Modal Bottom Sheet).
-  /// 4. User klik "Bayar Sekarang" di popup -> Dialog PIN -> Eksekusi Pembayaran.
   Future<void> _onTokenSelected(Map<String, dynamic> token) async {
-    final screenContext = context;
     final meterNo = _meterController.text.trim();
-    if (_isInquiring || _isPaymentPromptOpen) return;
-    if (!_isMeterValid) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Nomor meter tidak valid. Harus 11-12 digit angka.'),
-          duration: Duration(seconds: 2),
-        ),
-      );
+    if (_tokenConfirmationOpen || _isPaymentPromptOpen || !_isMeterValid)
       return;
-    }
 
+    FocusScope.of(context).unfocus();
     final revision = ++_inquiryRevision;
     setState(() {
       _selectedToken = token;
-      _isInquiring = true;
-      _tokenInquiryError = null;
+      _tokenConfirmationOpen = true;
     });
-
-    final isMockup = ref.read(mockupModeProvider);
-
     try {
-      final repo = ref.read(productRepositoryProvider);
-      final result = await repo.inquireProduct(
-        skuCode: token['sku'],
-        customerNumber: meterNo,
-      );
-
-      if (!screenContext.mounted ||
-          !_isCurrentInquiry(revision, meterNo, 'token')) return;
-      final customerNumber = result['customer_number'];
-      if (customerNumber != meterNo || result['id'] is! int) {
-        throw const AppException(
-            message: 'Nomor meter hasil inquiry tidak sesuai.',
-            statusCode: 422);
+      await _showTokenConfirmationSheet(token, meterNo, revision);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _tokenConfirmationOpen = false;
+          _selectedToken = null;
+        });
       }
-      final inqResult = {
-        'id': result['id'],
+    }
+  }
+
+  Future<Map<String, dynamic>> _loadTokenInquiry(
+    String sku,
+    String meterNo,
+  ) async {
+    final isMockup = ref.read(mockupModeProvider);
+    try {
+      final result = await ref
+          .read(productRepositoryProvider)
+          .inquireProduct(skuCode: sku, customerNumber: meterNo);
+      final id = result['id'];
+      if (result['customer_number'] != meterNo || id is! int || id <= 0) {
+        throw const AppException(
+          message: 'Nomor meter hasil pengecekan tidak sesuai.',
+          statusCode: 422,
+        );
+      }
+      return {
+        'id': id,
         'idpel': meterNo,
         'name': result['customer_name'] ?? '-',
         'tarif': result['tariff_power'] ?? '-',
         'expiresAt': DateTime.tryParse(result['expires_at']?.toString() ?? ''),
       };
-
-      setState(() => _isInquiring = false);
-
-      // Tampilkan info akun & konfirmasi di POPUP (Modal Bottom Sheet)
-      _showTokenConfirmationSheet(screenContext, token, inqResult, revision);
-    } catch (e) {
-      if (!screenContext.mounted ||
-          !_isCurrentInquiry(revision, meterNo, 'token')) return;
-      setState(() => _isInquiring = false);
-
-      String errorMsg = 'Gagal melakukan inquiry PLN.';
-      if (e is AppException && e.statusCode != null) {
-        errorMsg = e.message;
-      } else if (isMockup) {
+    } catch (error) {
+      if (error is AppException && error.statusCode != null) rethrow;
+      if (isMockup) {
         if (meterNo == '12000000000') {
-          errorMsg =
-              'Inquiry PLN gagal [RC: 007]: Gagal - Nomor tidak ditemukan';
-        } else if (meterNo == '12000000004') {
-          errorMsg = 'Inquiry PLN gagal [RC: 006]: Gagal - Gangguan Biller';
-        } else {
-          // Mockup fallback success
-          final inqResult = {
-            'id': 999,
-            'idpel': meterNo,
-            'name': 'MAHAYANA GARBILEKA 01',
-            'tarif': 'R1 / 2200 VA',
-          };
-          _showTokenConfirmationSheet(
-              screenContext, token, inqResult, revision);
-          return;
+          throw const AppException(message: 'Nomor meter tidak ditemukan.');
         }
-      } else {
-        errorMsg =
-            'Gagal menghubungi server backend (${AppConfig.instance.apiBaseUrl}). Pastikan server aktif.';
+        if (meterNo == '12000000004') {
+          throw const AppException(
+            message: 'Layanan PLN sedang mengalami gangguan.',
+          );
+        }
+        return {
+          'id': 999,
+          'idpel': meterNo,
+          'name': 'MAHAYANA GARBILEKA 01',
+          'tarif': 'R1 / 2200 VA',
+        };
       }
-
-      setState(() {
-        _tokenInquiryError = errorMsg;
-      });
-
-      _showErrorDialog(screenContext, errorMsg);
+      throw const AppException(
+        message:
+            'Data pelanggan belum bisa dimuat. Periksa koneksi, lalu coba lagi.',
+      );
     }
   }
 
-  void _showErrorDialog(BuildContext context, String message) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            const Icon(Icons.error_outline_rounded,
-                color: AppColors.error, size: 24),
-            const SizedBox(width: 8),
-            Text(
-              'Inquiry Gagal',
-              style: AppTypography.titleMedium.copyWith(
-                fontWeight: FontWeight.w700,
-                color: AppColors.error,
-              ),
-            ),
-          ],
-        ),
-        content: Text(message, style: AppTypography.bodyMedium),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Mengerti',
-                style: TextStyle(fontWeight: FontWeight.w600)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// POPUP Modal Bottom Sheet: Menampilkan data akun & rincian pembayaran
-  void _showTokenConfirmationSheet(
-    BuildContext context,
+  Future<void> _showTokenConfirmationSheet(
     Map<String, dynamic> token,
-    Map<String, dynamic> inquiryData,
+    String meterNo,
     int revision,
-  ) {
+  ) async {
+    Future<Map<String, dynamic>> requestInquiry() {
+      final response = _loadTokenInquiry(token['sku'] as String, meterNo);
+      // A fast failure can arrive before the sheet's FutureBuilder subscribes.
+      response.ignore();
+      return response;
+    }
+
+    var inquiry = requestInquiry();
     var confirmed = false;
-    showModalBottomSheet(
+    PromoValidationResult? appliedPromo;
+    final accepted = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetContext) {
         final priceDisplay = CurrencyFormatter.clean(
-            token['priceDisplay'] ?? 'Rp ${token['price']}');
+          token['priceDisplay'] ?? 'Rp ${token['price']}',
+        );
+        final basePriceCents = (token['price'] as int? ?? 0) * 100;
 
-        return Container(
-          decoration: const BoxDecoration(
-            color: AppColors.surfaceWhite,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-          child: SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Drag Handle
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
+        return StatefulBuilder(
+          builder: (context, setSheetState) => FutureBuilder<Map<String, dynamic>>(
+            future: inquiry,
+            builder: (context, snapshot) {
+              final isCurrent = _isCurrentInquiry(revision, meterNo, 'token');
+              final isLoading =
+                  snapshot.connectionState != ConnectionState.done;
+              final result = snapshot.data;
+              final expiresAt = result?['expiresAt'] as DateTime?;
+              final expired =
+                  expiresAt != null && !expiresAt.isAfter(DateTime.now());
+              final inquiryData = isCurrent && !isLoading && !expired
+                  ? result
+                  : null;
+              final effectiveTotalDisplay = appliedPromo != null
+                  ? CurrencyFormatter.clean(appliedPromo!.finalPayDisplay)
+                  : priceDisplay;
+
+              return Container(
+                decoration: const BoxDecoration(
+                  color: AppColors.surfaceWhite,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
                 ),
-
-                // Header Popup
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.amber.withValues(alpha: 0.15),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.bolt,
-                          color: Colors.orange, size: 24),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Konfirmasi Pembelian Token',
-                            style: AppTypography.titleMedium
-                                .copyWith(fontWeight: FontWeight.w700),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                child: SafeArea(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Drag Handle
+                        Center(
+                          child: Container(
+                            width: 40,
+                            height: 4,
+                            margin: const EdgeInsets.only(bottom: 16),
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade300,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Periksa data pelanggan sebelum membayar',
-                            style: AppTypography.bodySmall
-                                .copyWith(color: AppColors.textSecondary),
+                        ),
+
+                        // Header Popup
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.withValues(alpha: 0.15),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.bolt,
+                                color: Colors.orange,
+                                size: 24,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Konfirmasi Pembelian Token',
+                                    style: AppTypography.titleMedium.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Periksa data pelanggan sebelum membayar',
+                                    style: AppTypography.bodySmall.copyWith(
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(
+                                Icons.close,
+                                color: AppColors.textSecondary,
+                              ),
+                              onPressed: () => Navigator.pop(sheetContext),
+                            ),
+                          ],
+                        ),
+
+                        const Divider(height: 24, color: AppColors.borderLight),
+
+                        // 1. DATA AKUN / PELANGGAN
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.borderLight),
                           ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close,
-                          color: AppColors.textSecondary),
-                      onPressed: () => Navigator.pop(sheetContext),
-                    ),
-                  ],
-                ),
-
-                const Divider(height: 24, color: AppColors.borderLight),
-
-                // 1. DATA AKUN / PELANGGAN
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.borderLight),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(Icons.verified_user_rounded,
-                                  color: AppColors.accentEmeraldDark, size: 16),
-                              const SizedBox(width: 6),
-                              Text(
-                                'DATA PELANGGAN PLN',
-                                style: AppTypography.bodySmall.copyWith(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.accentEmeraldDark,
-                                  letterSpacing: 0.5,
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        Icons.verified_user_rounded,
+                                        color: AppColors.accentEmeraldDark,
+                                        size: 16,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        'DATA PELANGGAN PLN',
+                                        style: AppTypography.bodySmall.copyWith(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.accentEmeraldDark,
+                                          letterSpacing: 0.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (inquiryData != null)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.accentMint,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        'Terverifikasi',
+                                        style: AppTypography.bodySmall.copyWith(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.accentEmeraldDark,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              _buildRow('No. Meter / IDPEL', meterNo),
+                              if (inquiryData != null) ...[
+                                _buildRow(
+                                  'Nama Pelanggan',
+                                  inquiryData['name'],
                                 ),
+                                _buildRow('Tarif / Daya', inquiryData['tarif']),
+                              ] else if (isLoading && isCurrent) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Memeriksa data pelanggan PLN...',
+                                  style: AppTypography.bodySmall,
+                                ),
+                                const SizedBox(height: 8),
+                                const LinearProgressIndicator(),
+                              ] else ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  !isCurrent
+                                      ? 'Nomor meter atau mode berubah. Tutup konfirmasi untuk memilih ulang.'
+                                      : expired
+                                      ? 'Pengecekan sudah kedaluwarsa. Silakan coba lagi.'
+                                      : snapshot.error is AppException
+                                      ? (snapshot.error as AppException).message
+                                      : 'Data pelanggan belum bisa dimuat.',
+                                  style: AppTypography.bodySmall.copyWith(
+                                    color: AppColors.error,
+                                  ),
+                                ),
+                                if (isCurrent)
+                                  TextButton(
+                                    onPressed: () {
+                                      setSheetState(() {
+                                        inquiry = requestInquiry();
+                                      });
+                                    },
+                                    child: const Text('Coba lagi'),
+                                  ),
+                              ],
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 14),
+
+                        // 2. RINCIAN PEMBAYARAN
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.borderLight),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.receipt_rounded,
+                                    color: AppColors.primaryNavy,
+                                    size: 16,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'RINCIAN PEMBAYARAN',
+                                    style: AppTypography.bodySmall.copyWith(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.primaryNavy,
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              _buildRow('Produk', token['name']),
+                              _buildRow('Harga Token', priceDisplay),
+                              _buildRow('Biaya Admin', 'Gratis (Rp 0)'),
+                              if (appliedPromo != null)
+                                PromoBreakdownRows(
+                                  promoResult: appliedPromo!,
+                                  rowBuilder: _buildRow,
+                                ),
+                              const SizedBox(height: 6),
+                              const DashedDivider(
+                                color: Color(0xFFCBD5E1),
+                                dashWidth: 5,
+                                dashSpace: 4,
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'Total Bayar',
+                                    style: AppTypography.titleSmall.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    effectiveTotalDisplay,
+                                    style: AppTypography.titleLarge.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.accentEmeraldDark,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: AppColors.accentMint,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              'Terverifikasi',
-                              style: AppTypography.bodySmall.copyWith(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.accentEmeraldDark,
-                              ),
-                            ),
+                        ),
+
+                        const SizedBox(height: 12),
+
+                        if (inquiryData != null)
+                          PromoCheckoutSection(
+                            skuCode: token['sku'] as String,
+                            amountCents: basePriceCents > 0
+                                ? basePriceCents
+                                : null,
+                            appliedPromo: appliedPromo,
+                            onPromoChanged: (res) =>
+                                setSheetState(() => appliedPromo = res),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      _buildRow(
-                          'No. Meter / IDPEL', inquiryData['idpel'] ?? '-'),
-                      _buildRow('Nama Pelanggan', inquiryData['name'] ?? '-'),
-                      _buildRow('Tarif / Daya', inquiryData['tarif'] ?? '-'),
-                    ],
+
+                        const SizedBox(height: 20),
+
+                        // Tombol Bayar Sekarang
+                        CustomButton(
+                          text: 'Bayar Sekarang',
+                          backgroundColor: AppColors.primaryNavy,
+                          onPressed: inquiryData == null
+                              ? null
+                              : () {
+                                  if (confirmed ||
+                                      !_isCurrentInquiry(
+                                        revision,
+                                        meterNo,
+                                        'token',
+                                      ))
+                                    return;
+                                  confirmed = true;
+                                  Navigator.pop(sheetContext, inquiryData);
+                                },
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-
-                const SizedBox(height: 14),
-
-                // 2. RINCIAN PEMBAYARAN
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.borderLight),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.receipt_rounded,
-                              color: AppColors.primaryNavy, size: 16),
-                          const SizedBox(width: 6),
-                          Text(
-                            'RINCIAN PEMBAYARAN',
-                            style: AppTypography.bodySmall.copyWith(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primaryNavy,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      _buildRow('Produk', token['name']),
-                      _buildRow('Harga Token', priceDisplay),
-                      _buildRow('Biaya Admin', 'Gratis (Rp 0)'),
-                      const SizedBox(height: 6),
-                      const DashedDivider(
-                          color: Color(0xFFCBD5E1), dashWidth: 5, dashSpace: 4),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Total Bayar',
-                              style: AppTypography.titleSmall
-                                  .copyWith(fontWeight: FontWeight.w700)),
-                          Text(
-                            priceDisplay,
-                            style: AppTypography.titleLarge.copyWith(
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.accentEmeraldDark,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 20),
-
-                // Tombol Bayar Sekarang
-                CustomButton(
-                  text: 'Bayar Sekarang',
-                  backgroundColor: AppColors.primaryNavy,
-                  onPressed: () {
-                    if (confirmed) return;
-                    confirmed = true;
-                    Navigator.pop(sheetContext);
-                    _executeTokenPayment(token, inquiryData, revision);
-                  },
-                ),
-              ],
-            ),
+              );
+            },
           ),
         );
       },
     );
+    if (accepted != null && _isCurrentInquiry(revision, meterNo, 'token')) {
+      await _executeTokenPayment(
+        token,
+        accepted,
+        revision,
+        appliedPromo: appliedPromo,
+      );
+    }
   }
 
   Future<void> _executeTokenPayment(
     Map<String, dynamic> token,
     Map<String, dynamic> inquiryData,
-    int revision,
-  ) async {
+    int revision, {
+    PromoValidationResult? appliedPromo,
+  }) async {
     final pin = await _confirmInquiry(inquiryData, revision, 'token');
     if (pin != null && mounted) {
       final meterNo = inquiryData['idpel'] as String;
       final priceInt = (token['price'] as int? ?? 0);
       final cleanPrice = CurrencyFormatter.clean(
           token['priceDisplay'] ?? 'Rp ${token['price']}');
+      final baseCents = priceInt * 100;
+      final effectiveTotalCents = appliedPromo?.finalPay ?? baseCents;
+      final effectiveTotalDisplay = appliedPromo != null
+          ? CurrencyFormatter.clean(appliedPromo.finalPayDisplay)
+          : cleanPrice;
 
       final tempTx = TransactionEntity(
         id: 0,
         skuCode: token['sku'],
         productName: token['name'] ?? 'Token PLN ${token['sku']}',
         customerNumber: meterNo,
-        amountCents: priceInt * 100,
+        amountCents: baseCents,
         amountDisplay: cleanPrice,
-        sellPriceCents: priceInt * 100,
-        sellPriceDisplay: cleanPrice,
+        sellPriceCents: effectiveTotalCents,
+        sellPriceDisplay: effectiveTotalDisplay,
         status: 'pending',
         providerRef: null,
+        promoCode: appliedPromo?.promo.code,
+        discountCents: appliedPromo?.discount ?? 0,
+        discountDisplay: appliedPromo?.discountDisplay ?? '',
+        cashbackCents: appliedPromo?.cashback ?? 0,
+        cashbackDisplay: appliedPromo?.cashbackDisplay ?? '',
         createdAt: DateTime.now(),
       );
 
@@ -559,6 +643,7 @@ class _PlnTransactionScreenState extends ConsumerState<PlnTransactionScreen> {
           transaction: tempTx,
           pinToExecute: pin,
           inquiryId: inquiryData['id'] as int?,
+          promoCode: appliedPromo?.promo.code,
         ),
       );
     }
@@ -687,6 +772,13 @@ class _PlnTransactionScreenState extends ConsumerState<PlnTransactionScreen> {
 
     final pin = await _confirmInquiry(inquiry, _inquiryRevision, 'tagihan');
     if (pin != null && mounted) {
+      final applied = _appliedPostpaidPromo;
+      final baseTotalCents = inquiry['totalCents'] as int;
+      final effectiveTotalCents = applied?.finalPay ?? baseTotalCents;
+      final effectiveTotalDisplay = applied != null
+          ? CurrencyFormatter.clean(applied.finalPayDisplay)
+          : CurrencyFormatter.clean(inquiry['total']);
+
       final tempTx = TransactionEntity(
         id: 0,
         skuCode: inquiry['sku'] as String,
@@ -695,10 +787,15 @@ class _PlnTransactionScreenState extends ConsumerState<PlnTransactionScreen> {
         customerNumber: inquiry['idpel'],
         amountCents: inquiry['amountCents'] as int,
         amountDisplay: CurrencyFormatter.clean(inquiry['tagihan']),
-        sellPriceCents: inquiry['totalCents'] as int,
-        sellPriceDisplay: CurrencyFormatter.clean(inquiry['total']),
+        sellPriceCents: effectiveTotalCents,
+        sellPriceDisplay: effectiveTotalDisplay,
         status: 'pending',
         providerRef: null,
+        promoCode: applied?.promo.code,
+        discountCents: applied?.discount ?? 0,
+        discountDisplay: applied?.discountDisplay ?? '',
+        cashbackCents: applied?.cashback ?? 0,
+        cashbackDisplay: applied?.cashbackDisplay ?? '',
         createdAt: DateTime.now(),
       );
 
@@ -709,6 +806,7 @@ class _PlnTransactionScreenState extends ConsumerState<PlnTransactionScreen> {
           pinToExecute: pin,
           inquiryId: inquiry['id'] as int?,
           amount: inquiry['amountCents'] as int,
+          promoCode: applied?.promo.code,
         ),
       );
     }
@@ -758,64 +856,6 @@ class _PlnTransactionScreenState extends ConsumerState<PlnTransactionScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Informational indicator for the app-wide mode, configured in Profile.
-            Container(
-              margin: const EdgeInsets.only(bottom: 16),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color:
-                    isMockup ? Colors.purple.shade50 : const Color(0xFFECFDF5),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isMockup
-                      ? Colors.purple.shade200
-                      : const Color(0xFFA7F3D0),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    isMockup
-                        ? Icons.science_outlined
-                        : Icons.cloud_done_rounded,
-                    size: 20,
-                    color: isMockup
-                        ? Colors.purple.shade700
-                        : AppColors.accentEmeraldDark,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          isMockup ? 'Mode mockup aktif' : 'Mode backend aktif',
-                          style: AppTypography.titleSmall.copyWith(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: isMockup
-                                ? Colors.purple.shade900
-                                : const Color(0xFF065F46),
-                          ),
-                        ),
-                        Text(
-                          isMockup
-                              ? 'Simulasi untuk semua menu. Ubah mode di Profil.'
-                              : 'Permintaan dikirim ke backend. Ubah mode di Profil.',
-                          style: AppTypography.bodySmall.copyWith(
-                            fontSize: 11,
-                            color: isMockup
-                                ? Colors.purple.shade700
-                                : const Color(0xFF047857),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
             // Tab Switcher: Token vs Tagihan
             Container(
               decoration: BoxDecoration(
@@ -1055,43 +1095,7 @@ class _PlnTransactionScreenState extends ConsumerState<PlnTransactionScreen> {
                   ),
                 ),
               ] else ...[
-                // NOMOR VALID -> MUNCULKAN PILIHAN PRODUK
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Pilih Nominal Token',
-                        style: AppTypography.titleMedium),
-                    if (_isInquiring)
-                      Row(
-                        children: [
-                          SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                  AppColors.accentEmeraldDark),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Memeriksa Akun...',
-                            style: AppTypography.bodySmall.copyWith(
-                              color: AppColors.accentEmeraldDark,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      )
-                    else
-                      Text(
-                        'Klik untuk cek akun & bayar',
-                        style: AppTypography.bodySmall
-                            .copyWith(color: AppColors.textSecondary),
-                      ),
-                  ],
-                ),
+                Text('Pilih Nominal Token', style: AppTypography.titleMedium),
                 const SizedBox(height: 12),
 
                 if (_isLoadingCatalog)
@@ -1120,11 +1124,10 @@ class _PlnTransactionScreenState extends ConsumerState<PlnTransactionScreen> {
                     itemBuilder: (context, index) {
                       final token = _plnTokens[index];
                       final isSelected = _selectedToken == token;
-                      final isProcessingThis = _isInquiring && isSelected;
 
                       return InkWell(
                         onTap:
-                            _isInquiring ? null : () => _onTokenSelected(token),
+                            _tokenConfirmationOpen ? null : () => _onTokenSelected(token),
                         borderRadius: BorderRadius.circular(14),
                         child: Container(
                           padding: const EdgeInsets.all(12),
@@ -1150,47 +1153,20 @@ class _PlnTransactionScreenState extends ConsumerState<PlnTransactionScreen> {
                                   ]
                                 : null,
                           ),
-                          child: isProcessingThis
-                              ? Center(
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      SizedBox(
-                                        width: 20,
-                                        height: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2.5,
-                                          valueColor:
-                                              AlwaysStoppedAnimation<Color>(
-                                                  AppColors.accentEmeraldDark),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        'Inquiry...',
-                                        style: AppTypography.bodySmall.copyWith(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.accentEmeraldDark,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                )
-                              : Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(token['name'],
-                                        style: AppTypography.titleSmall),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      token['priceDisplay'],
-                                      style: AppTypography.titleMedium.copyWith(
-                                          color: AppColors.accentEmeraldDark),
-                                    ),
-                                  ],
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(token['name'], style: AppTypography.titleSmall),
+                              const SizedBox(height: 4),
+                              Text(
+                                token['priceDisplay'],
+                                style: AppTypography.titleMedium.copyWith(
+                                  color: AppColors.accentEmeraldDark,
                                 ),
+                              ),
+                            ],
+                          ),
                         ),
                       );
                     },
@@ -1198,50 +1174,6 @@ class _PlnTransactionScreenState extends ConsumerState<PlnTransactionScreen> {
 
                 const SizedBox(height: 20),
 
-                // Error Card jika inquiry gagal
-                if (_tokenInquiryError != null) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: AppColors.errorBg,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                          color: AppColors.error.withValues(alpha: 0.3)),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(Icons.error_outline_rounded,
-                            color: AppColors.error, size: 24),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Inquiry Pelanggan Gagal',
-                                style: AppTypography.titleSmall.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.error,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                _tokenInquiryError!,
-                                style: AppTypography.bodySmall.copyWith(
-                                  color: AppColors.error,
-                                  height: 1.3,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                ],
               ],
             ] else ...[
               // ═════════════════════════════════════════════════════════════════
@@ -1353,6 +1285,21 @@ class _PlnTransactionScreenState extends ConsumerState<PlnTransactionScreen> {
                           'Biaya Transaksi',
                           CurrencyFormatter.clean(
                               _postpaidInquiryResult!['admin'] ?? '0')),
+                      if (_appliedPostpaidPromo != null)
+                        PromoBreakdownRows(
+                          promoResult: _appliedPostpaidPromo!,
+                          rowBuilder: _buildRow,
+                        ),
+                      const SizedBox(height: 12),
+                      PromoCheckoutSection(
+                        skuCode: (_postpaidInquiryResult!['sku'] as String?) ??
+                            'PLNPOST',
+                        amountCents:
+                            _postpaidInquiryResult!['amountCents'] as int?,
+                        appliedPromo: _appliedPostpaidPromo,
+                        onPromoChanged: (res) =>
+                            setState(() => _appliedPostpaidPromo = res),
+                      ),
                       const SizedBox(height: 14),
                       const DashedDivider(
                           color: Color(0xFFCBD5E1), dashWidth: 5, dashSpace: 4),
@@ -1364,8 +1311,11 @@ class _PlnTransactionScreenState extends ConsumerState<PlnTransactionScreen> {
                               style: AppTypography.titleMedium
                                   .copyWith(fontWeight: FontWeight.w600)),
                           Text(
-                            CurrencyFormatter.clean(
-                                _postpaidInquiryResult!['total'] ?? '0'),
+                            _appliedPostpaidPromo != null
+                                ? CurrencyFormatter.clean(
+                                    _appliedPostpaidPromo!.finalPayDisplay)
+                                : CurrencyFormatter.clean(
+                                    _postpaidInquiryResult!['total'] ?? '0'),
                             style: AppTypography.titleLarge.copyWith(
                               fontSize: 22,
                               fontWeight: FontWeight.w800,

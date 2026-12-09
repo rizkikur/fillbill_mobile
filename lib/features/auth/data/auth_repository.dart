@@ -51,18 +51,22 @@ class AuthRepository {
   }
 
   Future<UserEntity?> checkSavedSession() async {
-    if (!AppConfig.isMockupEnabled) {
-      final token = await _storageService.getAuthToken();
-      if (token == null ||
-          token.isEmpty ||
-          token.startsWith('demo_token_') ||
-          token.startsWith('DEMO-SANCTUM-TOKEN-')) {
-        return null;
-      }
-    }
-
     try {
-      final res = await _remoteSource.getProfile();
+      if (!AppConfig.isMockupEnabled) {
+        final token = await _storageService.getAuthToken().timeout(
+          SecureStorageService.startupTimeout,
+        );
+        if (token == null ||
+            token.isEmpty ||
+            token.startsWith('demo_token_') ||
+            token.startsWith('DEMO-SANCTUM-TOKEN-')) {
+          return null;
+        }
+      }
+
+      final res = await _remoteSource.getProfile().timeout(
+        Duration(milliseconds: AppConfig.instance.receiveTimeoutMs),
+      );
       return res.data;
     } catch (_) {
       return null;

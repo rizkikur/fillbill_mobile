@@ -10,6 +10,8 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/custom_button.dart';
 import '../../../core/widgets/custom_text_field.dart';
 import '../../../core/widgets/dashed_divider.dart';
+import '../../promos/domain/promo_entity.dart';
+import '../../promos/presentation/widgets/promo_checkout_section.dart';
 import '../../transactions/domain/transaction_entity.dart';
 import '../../transactions/presentation/pin_dialog.dart';
 import '../../transactions/presentation/receipt_screen.dart';
@@ -39,6 +41,7 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
   int _catalogRevision = 0;
   int _inquiryRevision = 0;
   ({InquiryEntity inquiry, String name, String period})? _bill;
+  PromoValidationResult? _appliedPromo;
 
   @override
   void initState() {
@@ -88,6 +91,7 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
     _inquiryRevision++;
     _isInquiring = false;
     _bill = null;
+    _appliedPromo = null;
   }
 
   @override
@@ -210,6 +214,11 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
       if (_rejectExpired(inquiry)) return;
 
       final total = inquiry.amountCents + inquiry.adminFeeCents;
+      final applied = _appliedPromo;
+      final effectiveTotalCents = applied?.finalPay ?? total;
+      final effectiveTotalDisplay = applied != null
+          ? CurrencyFormatter.clean(applied.finalPayDisplay)
+          : CurrencyFormatter.formatCents(total);
       context.pushReplacement(
         '/receipt',
         extra: ReceiptArgs(
@@ -220,14 +229,20 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
             customerNumber: inquiry.customerNumber,
             amountCents: inquiry.amountCents,
             amountDisplay: CurrencyFormatter.formatCents(inquiry.amountCents),
-            sellPriceCents: total,
-            sellPriceDisplay: CurrencyFormatter.formatCents(total),
+            sellPriceCents: effectiveTotalCents,
+            sellPriceDisplay: effectiveTotalDisplay,
             status: 'pending',
+            promoCode: applied?.promo.code,
+            discountCents: applied?.discount ?? 0,
+            discountDisplay: applied?.discountDisplay ?? '',
+            cashbackCents: applied?.cashback ?? 0,
+            cashbackDisplay: applied?.cashbackDisplay ?? '',
             createdAt: DateTime.now(),
           ),
           pinToExecute: pin,
           inquiryId: inquiry.id,
           amount: inquiry.amountCents,
+          promoCode: applied?.promo.code,
         ),
       );
     } finally {
@@ -461,6 +476,20 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
                       'Biaya Transaksi',
                       CurrencyFormatter.formatCents(bill.inquiry.adminFeeCents),
                     ),
+                    if (_appliedPromo != null)
+                      PromoBreakdownRows(
+                        promoResult: _appliedPromo!,
+                        rowBuilder: _buildRow,
+                      ),
+                    const SizedBox(height: 12),
+                    if (_selectedProduct != null)
+                      PromoCheckoutSection(
+                        skuCode: _selectedProduct!.skuCode,
+                        amountCents: bill.inquiry.amountCents,
+                        appliedPromo: _appliedPromo,
+                        onPromoChanged: (res) =>
+                            setState(() => _appliedPromo = res),
+                      ),
                     const SizedBox(height: 14),
                     const DashedDivider(
                       color: Color(0xFFCBD5E1),
@@ -478,10 +507,14 @@ class _BillTransactionScreenState extends ConsumerState<BillTransactionScreen> {
                           ),
                         ),
                         Text(
-                          CurrencyFormatter.formatCents(
-                            bill.inquiry.amountCents +
-                                bill.inquiry.adminFeeCents,
-                          ),
+                          _appliedPromo != null
+                              ? CurrencyFormatter.clean(
+                                  _appliedPromo!.finalPayDisplay,
+                                )
+                              : CurrencyFormatter.formatCents(
+                                  bill.inquiry.amountCents +
+                                      bill.inquiry.adminFeeCents,
+                                ),
                           style: AppTypography.titleLarge.copyWith(
                             fontSize: 22,
                             fontWeight: FontWeight.w800,

@@ -267,7 +267,7 @@ class TransactionsScreen extends ConsumerWidget {
             const Divider(height: 1, color: AppColors.borderLight),
             const SizedBox(height: 12),
 
-            // Footer Bar: No. Ref Acak / SN + Nominal Harga + Chevron
+            // Footer: nomor seri atau referensi transaksi, dan nominal.
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -278,7 +278,9 @@ class TransactionsScreen extends ConsumerWidget {
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
-                          tx.providerRef != null ? 'SN: ${tx.providerRef}' : 'Ref: ${tx.displayId}',
+                          tx.effectiveSerialNumber != '-'
+                              ? 'SN: ${tx.effectiveSerialNumber}'
+                              : 'Ref: ${tx.displayId}',
                           style: AppTypography.bodySmall.copyWith(
                             fontFamily: 'monospace',
                             color: AppColors.textSecondary,
@@ -308,6 +310,65 @@ class TransactionsScreen extends ConsumerWidget {
                 ),
               ],
             ),
+            if ((tx.promoCode != null && tx.promoCode!.isNotEmpty) ||
+                tx.discountCents > 0 ||
+                tx.cashbackCents > 0) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  if (tx.promoCode != null && tx.promoCode!.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryNavy.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'Promo: ${tx.promoCode}',
+                        style: AppTypography.labelSmall.copyWith(
+                          color: AppColors.primaryNavy,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 10.5,
+                        ),
+                      ),
+                    ),
+                  if (tx.discountCents > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AppColors.accentMint,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'Diskon ${CurrencyFormatter.clean(tx.discountDisplay.isNotEmpty ? tx.discountDisplay : CurrencyFormatter.formatCents(tx.discountCents))}',
+                        style: AppTypography.labelSmall.copyWith(
+                          color: AppColors.accentEmeraldDark,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 10.5,
+                        ),
+                      ),
+                    ),
+                  if (tx.cashbackCents > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'Cashback ${CurrencyFormatter.clean(tx.cashbackDisplay.isNotEmpty ? tx.cashbackDisplay : CurrencyFormatter.formatCents(tx.cashbackCents))}',
+                        style: AppTypography.labelSmall.copyWith(
+                          color: const Color(0xFFB45309),
+                          fontWeight: FontWeight.w700,
+                          fontSize: 10.5,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

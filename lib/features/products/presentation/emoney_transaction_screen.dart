@@ -11,10 +11,14 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/custom_button.dart';
 import '../../../core/widgets/custom_text_field.dart';
 import '../../../core/widgets/dashed_divider.dart';
+import '../../favorites/presentation/ewallet_favorites_section.dart';
+import '../../promos/domain/promo_entity.dart';
+import '../../promos/presentation/widgets/promo_checkout_section.dart';
 import '../../transactions/domain/transaction_entity.dart';
 import '../../transactions/presentation/pin_dialog.dart';
 import '../../transactions/presentation/receipt_screen.dart';
 import '../domain/product_entity.dart';
+import 'contact_phone_button.dart';
 import 'product_notifier.dart';
 
 class EmoneyTransactionScreen extends ConsumerStatefulWidget {
@@ -37,58 +41,6 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
     {'name': 'DANA', 'code': 'DNAP', 'providerCode': 'dana', 'color': Color(0xFF118EEA), 'brandTag': 'DANA'},
     {'name': 'GoPay', 'code': 'GOPAY', 'providerCode': 'gopay', 'color': Color(0xFF00AED6), 'brandTag': 'gopay'},
     {'name': 'OVO', 'code': 'OVO', 'providerCode': 'ovo', 'color': Color(0xFF4C3494), 'brandTag': 'OVO'},
-  ];
-
-  // Daftar Top-up Terakhir & Favorit (Sesuai Screenshot Livin' by Mandiri)
-  final List<Map<String, dynamic>> _savedRecipients = [
-    {
-      'name': 'GoPay Customer - NUR D...',
-      'phone': '08561234890',
-      'walletCode': 'GOPAY',
-      'walletName': 'GoPay',
-      'isFavorite': true,
-      'color': Color(0xFF00AED6),
-    },
-    {
-      'name': 'ShopeePay - nXXXXXXXX...',
-      'phone': '893085612399',
-      'walletCode': 'SPAY',
-      'walletName': 'ShopeePay',
-      'isFavorite': true,
-      'color': Color(0xFFEE4D2D),
-    },
-    {
-      'name': 'ShopeePay - Rizki kurnia...',
-      'phone': '893085688123',
-      'walletCode': 'SPAY',
-      'walletName': 'ShopeePay',
-      'isFavorite': true,
-      'color': Color(0xFFEE4D2D),
-    },
-    {
-      'name': 'OVO - Pay OVO 0856...',
-      'phone': '085655781290',
-      'walletCode': 'OVO',
-      'walletName': 'OVO',
-      'isFavorite': true,
-      'color': Color(0xFF4C3494),
-    },
-    {
-      'name': 'GoPay Customer - GP-08...',
-      'phone': '085655700192',
-      'walletCode': 'GOPAY',
-      'walletName': 'GoPay',
-      'isFavorite': true,
-      'color': Color(0xFF00AED6),
-    },
-    {
-      'name': 'DANA - Budi Santoso',
-      'phone': '081289012345',
-      'walletCode': 'DNAP',
-      'walletName': 'DANA',
-      'isFavorite': true,
-      'color': Color(0xFF118EEA),
-    },
   ];
 
   late Map<String, dynamic> _selectedWallet;
@@ -343,9 +295,14 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
       backgroundColor: Colors.transparent,
       builder: (sheetContext) {
         bool isExpanded = true;
+        PromoValidationResult? appliedPromo;
 
         return StatefulBuilder(
           builder: (context, setSheetState) {
+            final effectiveTotalCents = appliedPromo?.finalPay ?? total;
+            final effectiveTotalDisplay = appliedPromo != null
+                ? CurrencyFormatter.clean(appliedPromo!.finalPayDisplay)
+                : totalDisplay;
             return Container(
               decoration: const BoxDecoration(
                 color: Colors.white,
@@ -482,10 +439,27 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                           _buildSheetRow('Nama Pelanggan', _verifiedCustomerName),
                           _buildSheetRow('Nominal Top Up', nominalDisplay),
                           _buildSheetRow('Biaya Transaksi', feeDisplay),
+                          if (appliedPromo != null)
+                            PromoBreakdownRows(
+                              promoResult: appliedPromo!,
+                              rowBuilder: _buildSheetRow,
+                            ),
                         ],
                       ),
                     ),
                   ],
+
+                  const SizedBox(height: 12),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: PromoCheckoutSection(
+                      skuCode: product.skuCode,
+                      amountCents: product.isOpenAmount ? amount : product.sellPriceCents,
+                      appliedPromo: appliedPromo,
+                      onPromoChanged: (res) =>
+                          setSheetState(() => appliedPromo = res),
+                    ),
+                  ),
 
                   const SizedBox(height: 14),
                   const Padding(
@@ -506,7 +480,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                           style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.w600, fontSize: 14.5),
                         ),
                         Text(
-                          totalDisplay,
+                          effectiveTotalDisplay,
                           style: AppTypography.displayMedium.copyWith(
                             fontSize: 22,
                             fontWeight: FontWeight.w800,
@@ -537,9 +511,14 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                           customerNumber: phone,
                           amountCents: amount,
                           amountDisplay: nominalDisplay,
-                          sellPriceCents: total,
-                          sellPriceDisplay: totalDisplay,
+                          sellPriceCents: effectiveTotalCents,
+                          sellPriceDisplay: effectiveTotalDisplay,
                           status: 'pending',
+                          promoCode: appliedPromo?.promo.code,
+                          discountCents: appliedPromo?.discount ?? 0,
+                          discountDisplay: appliedPromo?.discountDisplay ?? '',
+                          cashbackCents: appliedPromo?.cashback ?? 0,
+                          cashbackDisplay: appliedPromo?.cashbackDisplay ?? '',
                           createdAt: DateTime.now(),
                         );
 
@@ -548,6 +527,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
                           pinToExecute: pin,
                           inquiryId: inquiryId,
                           amount: product.isOpenAmount ? amount : null,
+                          promoCode: appliedPromo?.promo.code,
                         ));
                       },
                     ),
@@ -606,7 +586,7 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
               ),
         title: Text(
           _currentStep == 0
-              ? 'Top Up E-Money'
+              ? 'E-Wallet'
               : (_currentStep == 1 ? 'Pilih Nomor Akun' : 'Nominal Top Up'),
           style: AppTypography.displayMedium.copyWith(
             fontWeight: FontWeight.bold,
@@ -634,206 +614,108 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
   // STEP 0: TAMPILAN PERSIS LIVIN' BY MANDIRI (Deretan e-Wallet Geser + Daftar Top-up)
   // ─────────────────────────────────────────────────────────────────────────
   Widget _buildStep0HubView() {
-    return SingleChildScrollView(
+    return CustomScrollView(
       physics: const BouncingScrollPhysics(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 12),
+      slivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 12),
 
-          // 1. Header Section "e-Wallet"
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Text(
-              'e-Wallet',
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF0F172A),
-                letterSpacing: -0.2,
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // 2. Deretan Tombol e-Wallet Sistem Geser Horizontal (Sesuai Screenshot Mandiri)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: _wallets.map((wallet) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: InkWell(
-                    key: ValueKey('emoney_wallet_${wallet['providerCode']}'),
-                    onTap: () {
-                      setState(() {
-                        _selectedWallet = wallet;
-                        _currentStep = 1; // Pindah ke form input nomor
-                      });
-                      _loadLiveEmoneyProducts();
-                    },
-                    borderRadius: BorderRadius.circular(16),
-                    child: Container(
-                      width: 78,
-                      height: 72,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.03),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Center(
-                        child: _buildBrandLogoPill(wallet['code'] as String),
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-
-          const SizedBox(height: 20),
-
-          // 3. Garis Pemisah Abu Halus Full-Width
-          Container(
-            height: 8,
-            width: double.infinity,
-            color: const Color(0xFFF8FAFC),
-          ),
-
-          const SizedBox(height: 18),
-
-          // 4. Header "Daftar Top-up" & "Atur"
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Daftar Top-up',
-                  style: TextStyle(
-                    fontSize: 16,
+              // Pilih penyedia e-wallet
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(
+                  'Pilih E-Wallet',
+                  style: const TextStyle(
+                    fontSize: 20,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF64748B),
+                    color: Color(0xFF0F172A),
+                    letterSpacing: -0.2,
                   ),
                 ),
-                InkWell(
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Fitur atur kontak favorit akan segera hadir'),
-                        duration: Duration(seconds: 1),
-                      ),
-                    );
-                  },
-                  borderRadius: BorderRadius.circular(6),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    child: Text(
-                      'Atur',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF0284C7),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+              ),
+              const SizedBox(height: 14),
 
-          const SizedBox(height: 12),
-
-          // 5. List Daftar Top-up (Font Besar, Kontras Tinggi, Ramah Orang Tua)
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-            itemCount: ref.watch(mockupModeProvider) ? _savedRecipients.length : 0,
-            separatorBuilder: (context, index) => const Divider(height: 24, color: Color(0xFFF1F5F9)),
-            itemBuilder: (context, index) {
-              final recipient = _savedRecipients[index];
-
-              return InkWell(
-                onTap: () {
-                  final matchWallet = _wallets.firstWhere(
-                    (w) => w['code'] == recipient['walletCode'],
-                    orElse: () => _wallets.first,
-                  );
-
-                  setState(() {
-                    _selectedWallet = matchWallet;
-                    _phoneController.text = recipient['phone'] as String;
-                    _invalidateCheckout();
-                    _currentStep = 1;
-                  });
-                  _loadLiveEmoneyProducts();
-                },
-                borderRadius: BorderRadius.circular(12),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(
-                    children: [
-                      // Avatar Brand Bulat Lebih Besar (52px)
-                      _buildBrandAvatarCircle(recipient['walletCode'] as String, size: 52),
-                      const SizedBox(width: 16),
-
-                      // Nama Besar (17.5px Bold) & Nomor Kontras Jelas (14.5px)
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              recipient['name'] as String,
-                              style: const TextStyle(
-                                fontSize: 17.5,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF0F172A),
-                                letterSpacing: -0.3,
+              // 2. Deretan Tombol e-Wallet Sistem Geser Horizontal (Sesuai Screenshot Mandiri)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: _wallets.map((wallet) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: InkWell(
+                        key: ValueKey('emoney_wallet_${wallet['providerCode']}'),
+                        onTap: () {
+                          setState(() {
+                            _selectedWallet = wallet;
+                            _currentStep = 1; // Pindah ke form input nomor
+                          });
+                          _loadLiveEmoneyProducts();
+                        },
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          width: 78,
+                          height: 72,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.03),
+                                blurRadius: 8,
+                                offset: const Offset(0, 2),
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              recipient['phone'] as String,
-                              style: const TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w500,
-                                color: Color(0xFF64748B),
-                                letterSpacing: 0.2,
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
+                          child: Center(
+                            child: _buildBrandLogoPill(wallet['code'] as String),
+                          ),
                         ),
                       ),
-
-                      // Ikon Bintang Emas Favorit Lebih Besar (26px) ⭐
-                      const Icon(
-                        Icons.star_rounded,
-                        color: Color(0xFFF59E0B),
-                        size: 26,
-                      ),
-                    ],
-                  ),
+                    );
+                  }).toList(),
                 ),
-              );
-            },
-          ),
+              ),
 
-          const SizedBox(height: 32),
-        ],
-      ),
+              const SizedBox(height: 20),
+
+              // 3. Garis Pemisah Abu Halus Full-Width
+              Container(
+                height: 8,
+                width: double.infinity,
+                color: const Color(0xFFF8FAFC),
+              ),
+
+              const SizedBox(height: 18),
+            ],
+          ),
+        ),
+        EwalletFavoritesSection(
+          providers: {
+            for (final wallet in _wallets)
+              wallet['providerCode'] as String: wallet['name'] as String,
+          },
+          onSelected: (providerCode, customerNumber) {
+            final wallet = _wallets.firstWhere(
+              (wallet) => wallet['providerCode'] == providerCode,
+            );
+            setState(() {
+              _selectedWallet = wallet;
+              _phoneController.text = customerNumber;
+              _invalidateCheckout();
+              _currentStep = 1;
+            });
+            _loadLiveEmoneyProducts();
+          },
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 32)),
+      ],
     );
   }
 
@@ -843,111 +725,124 @@ class _EmoneyTransactionScreenState extends ConsumerState<EmoneyTransactionScree
   Widget _buildStep1PhoneInputView() {
     final isMockup = ref.watch(mockupModeProvider);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Banner E-Wallet Terpilih
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Row(
-              children: [
-                _buildBrandAvatarCircle(_selectedWallet['code'] as String, size: 48),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Top Up ${_selectedWallet['name']}',
-                        style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.bold, fontSize: 16),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Masukkan nomor akun terdaftar',
-                        style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 20),
-
-          // Kolom Input Nomor HP
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          sliver: SliverFillRemaining(
+            hasScrollBody: false,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Nomor Ponsel Akun', style: AppTypography.titleSmall),
-                const SizedBox(height: 8),
-                CustomTextField(
-                  controller: _phoneController,
-                  hint: 'Contoh: 0812 3456 7890',
-                  keyboardType: TextInputType.phone,
-                  prefix: const Icon(Icons.phone_android_rounded, color: AppColors.textSecondary),
-                  onChanged: (_) => setState(_invalidateCheckout),
-                  suffix: Row(
-                    mainAxisSize: MainAxisSize.min,
+                // Banner E-Wallet Terpilih
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Row(
                     children: [
-                      if (isMockup)
-                        IconButton(
-                          icon: Icon(Icons.flash_on_rounded, color: AppColors.accentEmeraldDark),
-                          tooltip: 'No. Demo M-Link',
-                          onPressed: () {
-                            setState(() {
-                              _phoneController.text = '081380312000';
-                            });
-                          },
+                      _buildBrandAvatarCircle(_selectedWallet['code'] as String, size: 48),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Top Up ${_selectedWallet['name']}',
+                              style: AppTypography.titleMedium.copyWith(fontWeight: FontWeight.bold, fontSize: 16),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Masukkan nomor akun terdaftar',
+                              style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+                            ),
+                          ],
                         ),
-                      const Icon(Icons.contacts_rounded, color: AppColors.textSecondary, size: 20),
-                      const SizedBox(width: 8),
+                      ),
                     ],
                   ),
                 ),
-                if (isMockup) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    '💡 No. uji: 081380312000 (Valid), 081380312001 (Akun Tidak Ditemukan)',
-                    style: AppTypography.bodySmall.copyWith(fontSize: 10, color: AppColors.textSecondary),
+
+                const SizedBox(height: 20),
+
+                // Kolom Input Nomor HP
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
                   ),
-                ],
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Nomor Ponsel Akun', style: AppTypography.titleSmall),
+                      const SizedBox(height: 8),
+                      CustomTextField(
+                        controller: _phoneController,
+                        hint: 'Contoh: 0812 3456 7890',
+                        keyboardType: TextInputType.phone,
+                        prefix: const Icon(Icons.phone_android_rounded, color: AppColors.textSecondary),
+                        onChanged: (_) => setState(_invalidateCheckout),
+                        suffix: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (isMockup)
+                              IconButton(
+                                icon: Icon(Icons.flash_on_rounded, color: AppColors.accentEmeraldDark),
+                                tooltip: 'No. Demo M-Link',
+                                onPressed: () {
+                                  setState(() {
+                                    _phoneController.text = '081380312000';
+                                  });
+                                },
+                              ),
+                            ContactPhoneButton(
+                              onPhoneSelected: (phone) {
+                                setState(() {
+                                  _phoneController.text = phone;
+                                  _invalidateCheckout();
+                                });
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (isMockup) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          '💡 No. uji: 081380312000 (Valid), 081380312001 (Akun Tidak Ditemukan)',
+                          style: AppTypography.bodySmall.copyWith(fontSize: 10, color: AppColors.textSecondary),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+
+                const Spacer(),
+
+                // Tombol Lanjutkan (Dinaikkan posisinya / bottom: 32px)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 32),
+                  child: CustomButton(
+                    text: 'Lanjutkan',
+                    isLoading: _isInquiring,
+                    backgroundColor: _phoneController.text.trim().length >= 10
+                        ? AppColors.primaryNavy
+                        : const Color(0xFFCBD5E1),
+                    onPressed: _phoneController.text.trim().length >= 10 && !_isInquiring
+                        ? _continueToNominal
+                        : null,
+                  ),
+                ),
               ],
             ),
           ),
-
-          const Spacer(),
-
-          // Tombol Lanjutkan (Dinaikkan posisinya / bottom: 32px)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 32),
-            child: CustomButton(
-              text: 'Lanjutkan',
-              isLoading: _isInquiring,
-              backgroundColor: _phoneController.text.trim().length >= 10
-                  ? AppColors.primaryNavy
-                  : const Color(0xFFCBD5E1),
-              onPressed: _phoneController.text.trim().length >= 10 && !_isInquiring
-                  ? _continueToNominal
-                  : null,
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 

@@ -11,6 +11,7 @@ The primary landing hub of FillBill Mobile upon successful authentication.
   - `RecentTransactionsCard` (`lib/features/home/presentation/widgets/recent_transactions_card.dart`): Summary of the 3 most recent user transactions with a link to full history.
 
 ## 2. State & Dependencies
+- `homeNotifierProvider` loads the dashboard when created. Pull-to-refresh and changes to the wallet or transactions can request fresh data.
 - Reads `walletNotifierProvider` to render balance.
 - Reads `userProvider` to display personalized greeting.
 - Embedded in `MainNavShell` (tab 0).
@@ -19,3 +20,4 @@ The primary landing hub of FillBill Mobile upon successful authentication.
 - The service shortcuts use a four-column grid for quick scanning across the main PPOB categories.
 - Live mode does not display a demo balance while dashboard data is unavailable; demo mode reads the local wallet fixture.
 - Pending bill payments and pending top-ups appear as separate recovery cards above the balance.
+- Inbox samples are shown in Debug demo mode. In live mode, the inbox shows availability information and points users to transaction history or checkout for payment status and eligible promotions.
